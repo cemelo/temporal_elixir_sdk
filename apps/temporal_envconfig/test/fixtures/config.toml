@@ -1,0 +1,30 @@
+[profile.default]
+address = "localhost:7233"
+namespace = "default"
+
+[profile.default.grpc_meta]
+Some_Header = "file-value"
+other-header = "kept"
+
+[profile.prod]
+address = "prod.acct.tmprl.cloud:7233"
+namespace = "prod.acct"
+api_key = "file-api-key"
+
+[profile.prod.codec]
+endpoint = "https://codec.example.test"
+auth = "Bearer codec-token"
+
+[profile.staging]
+address = "staging.example.test:7233"
+
+[profile.staging.tls]
+disabled = false
+server_name = "staging.internal"
+disable_host_verification = true
+
+[profile.plaintext]
+address = "127.0.0.1:7233"
+
+[profile.plaintext.tls]
+disabled = true

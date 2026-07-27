@@ -1,0 +1,84 @@
+# The standard Temporal SDK metric names, transcribed by hand from sdk-core (commit d276936).
+#
+# This file exists because `metric_parity.txt` cannot do this job. That fixture was generated from
+# `Temporal.Telemetry.definitions/0`, so it detects *drift* in the implementation but is blind to a
+# name that never matched sdk-core to begin with -- and indeed it did not notice that eighteen
+# standard metrics were missing, nor that three shipped names appear nowhere in core. A check
+# derived from the thing it checks cannot falsify it.
+#
+# Format: name<TAB>status<TAB>source
+#
+#   core     defined in sdk-core; every SDK publishes it, so a dashboard depends on the exact name
+#   ours     shipped here but NOT defined in sdk-core -- see the note at the bottom
+#
+# Citations are to
+# `crates/sdk-core/src/telemetry/metrics.rs` unless marked otherwise.
+
+# --- client request metrics (crates/client/src/metrics.rs) ---
+request	core	client/src/metrics.rs
+request_failure	core	client/src/metrics.rs
+request_latency	core	client/src/metrics.rs
+long_request	core	client/src/metrics.rs
+long_request_failure	core	client/src/metrics.rs
+long_request_latency	core	client/src/metrics.rs
+
+# --- worker lifecycle ---
+worker_start	core	:471
+num_pollers	core	:sdk-core telemetry/metrics.rs
+worker_task_slots_available	core	:sdk-core telemetry/metrics.rs
+worker_task_slots_used	core	:sdk-core telemetry/metrics.rs
+
+# --- sticky cache ---
+sticky_cache_hit	core	:sdk-core telemetry/metrics.rs
+sticky_cache_miss	core	:sdk-core telemetry/metrics.rs
+sticky_cache_size	core	:sdk-core telemetry/metrics.rs
+sticky_cache_total_forced_eviction	core	:sdk-core telemetry/metrics.rs
+
+# --- workflow tasks ---
+workflow_task_queue_poll_empty	core	:356
+workflow_task_queue_poll_succeed	core	:sdk-core telemetry/metrics.rs
+workflow_task_execution_failed	core	:sdk-core telemetry/metrics.rs
+workflow_task_execution_latency	core	:25
+workflow_task_replay_latency	core	:23
+workflow_task_schedule_to_start_latency	core	:20
+
+# --- workflow outcomes ---
+workflow_completed	core	:332
+workflow_canceled	core	:337
+workflow_failed	core	:342
+workflow_continue_as_new	core	:347
+workflow_endtoend_latency	core	:18
+
+# --- activities ---
+activity_poll_no_task	core	:388
+activity_task_received	core	:392
+activity_execution_failed	core	:396
+activity_execution_latency	core	:30
+activity_schedule_to_start_latency	core	:27
+activity_succeed_endtoend_latency	core	:410
+
+# --- local activities ---
+local_activity_execution_cancelled	core	:416
+local_activity_execution_failed	core	:421
+local_activity_execution_latency	core	:426
+local_activity_succeed_endtoend_latency	core	:431
+local_activity_total	core	:439
+
+# --- nexus ---
+nexus_poll_no_task	core	:443
+nexus_task_schedule_to_start_latency	core	:448
+nexus_task_endtoend_latency	core	:453
+nexus_task_execution_latency	core	:458
+nexus_task_execution_failed	core	:464
+
+# --- names this SDK publishes that sdk-core does not define ---
+#
+# These are NOT part of the contract core-based SDKs share. They are kept because they describe
+# real conditions this SDK can be in and there is no core equivalent, but they must never be
+# presented as cross-SDK: a dashboard built against a Go Worker will not have them, and a
+# dashboard built against this SDK using them will not port. Anything added here needs the same
+# justification.
+activity_execution_cancelled	ours	core defines local_activity_execution_cancelled but no non-local counterpart; it folds Activity cancellation into activity_execution_failed
+poller_start	ours	no core equivalent; core counts workers, not pollers, so per-poller starts are unobservable there
+activity_task_error	ours	counts task-level errors distinct from execution failures, which core folds into activity_execution_failed
+unregistered_activity_invocation	ours	this SDK answers an unknown Activity type retryably, and needs a signal for the rolling-deploy window that produces it

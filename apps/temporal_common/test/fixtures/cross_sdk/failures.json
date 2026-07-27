@@ -1,0 +1,155 @@
+[
+  {
+    "name": "application_failure",
+    "note": "The shape every SDK writes for a user-code failure.",
+    "failure": {
+      "message": "order rejected",
+      "source": "TypeScriptSDK",
+      "stackTrace": "    at rejectOrder (order.ts:12:9)",
+      "applicationFailureInfo": {
+        "type": "OrderRejected",
+        "nonRetryable": true
+      }
+    }
+  },
+  {
+    "name": "application_failure_benign",
+    "note": "BENIGN marks a failure that is part of normal operation, so tooling can keep it out of error rates.",
+    "failure": {
+      "message": "not found",
+      "source": "GoSDK",
+      "applicationFailureInfo": {
+        "type": "NotFound",
+        "category": "APPLICATION_ERROR_CATEGORY_BENIGN"
+      }
+    }
+  },
+  {
+    "name": "timeout_failure",
+    "failure": {
+      "message": "activity timeout",
+      "source": "TypeScriptSDK",
+      "timeoutFailureInfo": {
+        "timeoutType": "TIMEOUT_TYPE_START_TO_CLOSE"
+      }
+    }
+  },
+  {
+    "name": "cancelled_failure",
+    "failure": {
+      "message": "cancelled",
+      "source": "GoSDK",
+      "canceledFailureInfo": {}
+    }
+  },
+  {
+    "name": "terminated_failure",
+    "failure": {
+      "message": "terminated",
+      "source": "GoSDK",
+      "terminatedFailureInfo": {}
+    }
+  },
+  {
+    "name": "server_failure",
+    "failure": {
+      "message": "unavailable",
+      "source": "Server",
+      "serverFailureInfo": {
+        "nonRetryable": false
+      }
+    }
+  },
+  {
+    "name": "activity_failure_with_cause",
+    "note": "A cause chain: the Activity wrapper carries the user failure underneath it.",
+    "failure": {
+      "message": "activity error",
+      "source": "TypeScriptSDK",
+      "activityFailureInfo": {
+        "scheduledEventId": "4",
+        "startedEventId": "5",
+        "identity": "worker-1",
+        "activityType": { "name": "charge" },
+        "activityId": "activity-1",
+        "retryState": "RETRY_STATE_MAXIMUM_ATTEMPTS_REACHED"
+      },
+      "cause": {
+        "message": "card declined",
+        "applicationFailureInfo": { "type": "CardDeclined", "nonRetryable": true }
+      }
+    }
+  },
+  {
+    "name": "child_workflow_failure",
+    "failure": {
+      "message": "child workflow error",
+      "source": "JavaSDK",
+      "childWorkflowExecutionFailureInfo": {
+        "namespace": "other",
+        "workflowExecution": { "workflowId": "child-1", "runId": "run-1" },
+        "workflowType": { "name": "ChildWorkflow" },
+        "initiatedEventId": "8",
+        "startedEventId": "9",
+        "retryState": "RETRY_STATE_TIMEOUT"
+      }
+    }
+  },
+  {
+    "name": "nexus_operation_failure",
+    "failure": {
+      "message": "nexus operation failed",
+      "source": "GoSDK",
+      "nexusOperationExecutionFailureInfo": {
+        "scheduledEventId": "12",
+        "endpoint": "payments",
+        "service": "billing",
+        "operation": "charge",
+        "operationToken": "token-1"
+      }
+    }
+  },
+  {
+    "name": "nexus_handler_failure",
+    "note": "Fell into the catch-all as an ApplicationError typed UnknownFailure before this SDK decoded it.",
+    "failure": {
+      "message": "no such tenant",
+      "source": "GoSDK",
+      "nexusHandlerFailureInfo": {
+        "type": "NOT_FOUND",
+        "retryBehavior": "NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_NON_RETRYABLE"
+      }
+    }
+  },
+  {
+    "name": "activity_failure_with_json_details",
+    "note": "A peer's failure detail payload. Every non-Elixir SDK writes json/plain, and it has to still be json/plain after an Elixir Workflow forwards the failure -- otherwise the peer that reads the closed Workflow cannot decode its own detail. Base64 is how proto-JSON spells bytes.",
+    "failure": {
+      "message": "activity error",
+      "source": "TypeScriptSDK",
+      "stackTrace": "    at chargeCard (charge.ts:8:11)",
+      "activityFailureInfo": {
+        "scheduledEventId": "4",
+        "startedEventId": "5",
+        "identity": "worker-1",
+        "activityType": { "name": "charge" },
+        "activityId": "activity-1",
+        "retryState": "RETRY_STATE_MAXIMUM_ATTEMPTS_REACHED"
+      },
+      "cause": {
+        "message": "card declined",
+        "source": "TypeScriptSDK",
+        "stackTrace": "    at declineCard (charge.ts:20:3)",
+        "applicationFailureInfo": {
+          "type": "CardDeclined",
+          "nonRetryable": true,
+          "details": {
+            "payloads": [
+              { "metadata": { "encoding": "anNvbi9wbGFpbg==" }, "data": "eyJjb2RlIjo1MX0=" }
+            ]
+          }
+        }
+      }
+    }
+  }
+]

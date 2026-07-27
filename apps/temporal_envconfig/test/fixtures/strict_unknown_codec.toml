@@ -1,0 +1,3 @@
+[profile.default.codec]
+endpoint = "https://codec.example.test"
+timeout = "30s"

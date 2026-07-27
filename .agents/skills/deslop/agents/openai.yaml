@@ -1,0 +1,4 @@
+interface:
+  display_name: "Deslop"
+  short_description: "Remove AI-generated code slop from the branch diff"
+  default_prompt: "Use $deslop to review the diff against main and remove AI-generated slop introduced in this branch."

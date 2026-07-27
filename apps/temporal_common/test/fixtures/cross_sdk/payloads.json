@@ -1,0 +1,169 @@
+[
+  {
+    "name": "json_null",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "bnVsbA=="
+    },
+    "value": null
+  },
+  {
+    "name": "json_true",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "dHJ1ZQ=="
+    },
+    "value": true
+  },
+  {
+    "name": "json_zero",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "MA=="
+    },
+    "value": 0
+  },
+  {
+    "name": "json_negative",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "LTE="
+    },
+    "value": -1
+  },
+  {
+    "name": "json_float",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "MS41"
+    },
+    "value": 1.5
+  },
+  {
+    "name": "json_string",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "ImhlbGxvIg=="
+    },
+    "value": "hello"
+  },
+  {
+    "name": "json_unicode",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "InVuaWNvZGUg4pyTIg=="
+    },
+    "value": "unicode ✓"
+  },
+  {
+    "name": "json_empty_string",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "IiI="
+    },
+    "value": ""
+  },
+  {
+    "name": "json_empty_list",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "W10="
+    },
+    "value": []
+  },
+  {
+    "name": "json_empty_map",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "e30="
+    },
+    "value": {}
+  },
+  {
+    "name": "json_nested",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "eyJhIjpbMSx7ImIiOjJ9XX0="
+    },
+    "value": {
+      "a": [
+        1,
+        {
+          "b": 2
+        }
+      ]
+    }
+  },
+  {
+    "name": "json_large_int",
+    "encoding": "json/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+      },
+      "data": "OTAwNzE5OTI1NDc0MDk5MQ=="
+    },
+    "value": 9007199254740991
+  },
+  {
+    "name": "binary_null",
+    "encoding": "binary/null",
+    "payload": {
+      "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+      },
+      "data": ""
+    },
+    "value": null
+  },
+  {
+    "name": "binary_plain",
+    "encoding": "binary/plain",
+    "payload": {
+      "metadata": {
+        "encoding": "YmluYXJ5L3BsYWlu"
+      },
+      "data": "/wAB"
+    },
+    "value": {
+      "__bytes__": [
+        255,
+        0,
+        1
+      ]
+    }
+  }
+]

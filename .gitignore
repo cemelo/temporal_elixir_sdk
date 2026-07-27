@@ -1,0 +1,10 @@
+/_build/
+/deps/
+/doc/
+/cover/
+/.elixir_ls/
+*.ez
+*.beam
+apps/temporal_testing/.temporal/
+/.direnv/
+/.env
