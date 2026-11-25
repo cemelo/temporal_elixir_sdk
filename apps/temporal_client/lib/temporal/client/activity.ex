@@ -1,7 +1,8 @@
 defmodule Temporal.Client.Activity do
   @moduledoc "Starts and lists standalone Activity Executions."
 
-  alias Temporal.Client.{Connection, Description, Error, Interception, Options, Service}
+  alias Temporal.Client.{Connection, Description, EagerDispatch, Error, Interception}
+  alias Temporal.Client.{Options, Service}
   alias Temporal.Client.UserMetadata
   alias Temporal.Common.{Duration, RetryPolicy, UUID}
   alias Temporal.Api.Common.V1.ActivityType
@@ -20,6 +21,10 @@ defmodule Temporal.Client.Activity do
 
   Routed through the `:start_activity` interception stage: an interceptor sees the Activity type,
   arguments, and options before any of them is converted to protobuf.
+
+  `request_eager_execution: true` asks the server to return the first Activity Task inline, so a
+  Worker in this VM runs it without a Task Queue round trip. The flag is sent only when such a
+  Worker has a free Activity slot; otherwise the Activity starts normally.
   """
   def start(client, activity, args \\ [], options) do
     input = %{
@@ -75,13 +80,31 @@ defmodule Temporal.Client.Activity do
       start_delay: Duration.to_proto(Keyword.get(options, :start_delay))
     }
 
-    with {:ok, response} <-
-           rpc(client, :start_activity_execution, request, options, activity_id: id) do
-      {:ok,
-       Temporal.Client.ActivityHandle.new(client.connection, id, response.run_id,
-         activity_type: input.activity_type,
-         task_queue: task_queue
-       )}
+    # Eager start is only requested when a Worker in this VM holds a free Activity slot for the
+    # Task Queue, because a task the server returns inline is never redelivered through the queue.
+    reservation =
+      if Keyword.get(options, :request_eager_execution, false) do
+        EagerDispatch.reserve_activity(options, connection.namespace, task_queue)
+      end
+
+    request = %WS.StartActivityExecutionRequest{
+      request
+      | request_eager_execution: reservation != nil
+    }
+
+    case rpc(client, :start_activity_execution, request, options, activity_id: id) do
+      {:ok, response} ->
+        EagerDispatch.settle(reservation, Map.get(response, :eager_activity_task))
+
+        {:ok,
+         Temporal.Client.ActivityHandle.new(client.connection, id, response.run_id,
+           activity_type: input.activity_type,
+           task_queue: task_queue
+         )}
+
+      error ->
+        EagerDispatch.settle(reservation, nil)
+        error
     end
   end
 

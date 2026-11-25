@@ -9,8 +9,10 @@ defmodule Temporal.Nexus.OperationToken do
 
   ## Wire format
 
-  The object carries `t` (type code), `ns` (Namespace), and `wid` (Workflow id), **in that order**,
-  and deliberately omits the version field. Version 0 is implied by its absence; a token that
+  A Workflow-run token carries `t` (type code 1), `ns` (Namespace), and `wid` (Workflow id), **in
+  that order**. A standalone-Activity token is `t` 2 with `aid` and `rid`; a Workflow-Update token
+  is `t` 3 with `wid`, `rid` (omitted when unknown) and `uid`. Every form deliberately omits the
+  version field. Version 0 is implied by its absence; a token that
   carries a non-zero `v` comes from a future format whose fields may mean something else, and every
   SDK rejects it rather than guessing. Emitting `v` at all makes the token unreadable to the
   TypeScript and Go SDKs, which treat its presence as malformed.
@@ -19,20 +21,31 @@ defmodule Temporal.Nexus.OperationToken do
   depends on that — every reader parses JSON — but it makes cross-SDK fixtures exact rather than
   approximate.
 
-  The token deliberately does **not** carry a run ID. A token pinned to a run cannot survive
-  continue-as-new, and Workflow-backed operations must.
+  A Workflow-run token deliberately does **not** carry a run ID. A token pinned to a run cannot
+  survive continue-as-new, and Workflow-backed operations must. An Update belongs to one run, so
+  its token does carry the run it was accepted on.
   """
 
   @version 0
-  @types [:workflow_run]
+  @types [:workflow_run, :activity, :workflow_update]
+  @codes %{workflow_run: 1, activity: 2, workflow_update: 3}
 
-  defstruct version: @version, type: :workflow_run, namespace: nil, workflow_id: nil
+  defstruct version: @version,
+            type: :workflow_run,
+            namespace: nil,
+            workflow_id: nil,
+            run_id: nil,
+            activity_id: nil,
+            update_id: nil
 
   @type t :: %__MODULE__{
           version: non_neg_integer(),
-          type: :workflow_run,
+          type: :workflow_run | :activity | :workflow_update,
           namespace: String.t() | nil,
-          workflow_id: String.t() | nil
+          workflow_id: String.t() | nil,
+          run_id: String.t() | nil,
+          activity_id: String.t() | nil,
+          update_id: String.t() | nil
         }
 
   @doc "The token format version this SDK writes. Implied by omission on the wire."
@@ -45,17 +58,67 @@ defmodule Temporal.Nexus.OperationToken do
     do: %__MODULE__{namespace: namespace, workflow_id: workflow_id}
 
   @doc """
+  Builds a token for an operation backed by a standalone Activity.
+
+  Unlike a Workflow-run token it carries the run id: a standalone Activity does not continue as
+  new, and the id alone can be reused by a later execution.
+  """
+  @spec activity(String.t(), String.t(), String.t() | nil) :: t()
+  def activity(namespace, activity_id, run_id \\ nil),
+    do: %__MODULE__{
+      type: :activity,
+      namespace: namespace,
+      activity_id: activity_id,
+      run_id: presence(run_id)
+    }
+
+  @doc """
+  Builds a token for an operation backed by a Workflow Update.
+
+  `run_id` is left out of the token when it is not known, which addresses the Workflow's latest
+  run.
+  """
+  @spec workflow_update(String.t(), String.t(), String.t() | nil, String.t()) :: t()
+  def workflow_update(namespace, workflow_id, run_id, update_id),
+    do: %__MODULE__{
+      type: :workflow_update,
+      namespace: namespace,
+      workflow_id: workflow_id,
+      run_id: presence(run_id),
+      update_id: update_id
+    }
+
+  defp presence(value) when value in [nil, ""], do: nil
+  defp presence(value), do: value
+
+  @doc """
   Serialises to the cross-SDK wire form.
 
   The `v` field is never emitted — see the module documentation.
   """
   @spec encode(t()) :: String.t()
-  def encode(%__MODULE__{type: :workflow_run} = token) do
-    [{"t", 1}, {"ns", token.namespace}, {"wid", token.workflow_id}]
+  def encode(%__MODULE__{} = token) do
+    token
+    |> fields()
     |> Jason.OrderedObject.new()
     |> Jason.encode!()
     |> Base.url_encode64(padding: false)
   end
+
+  defp fields(%__MODULE__{type: :workflow_run} = token),
+    do: [{"t", 1}, {"ns", token.namespace}, {"wid", token.workflow_id}]
+
+  defp fields(%__MODULE__{type: :activity} = token),
+    do: [{"t", 2}, {"ns", token.namespace}, {"aid", token.activity_id}] ++ run(token)
+
+  defp fields(%__MODULE__{type: :workflow_update} = token),
+    do:
+      [{"t", 3}, {"ns", token.namespace}, {"wid", token.workflow_id}] ++
+        run(token) ++ [{"uid", token.update_id}]
+
+  # An absent run id is omitted rather than written as an empty string, as the other SDKs do.
+  defp run(%__MODULE__{run_id: nil}), do: []
+  defp run(%__MODULE__{run_id: run_id}), do: [{"rid", run_id}]
 
   @doc """
   Parses a token.
@@ -83,7 +146,7 @@ defmodule Temporal.Nexus.OperationToken do
 
   defp decode_map(map) do
     version = Map.get(map, "v", @version)
-    type = if Map.get(map, "t") == 1, do: :workflow_run
+    type = Enum.find_value(@codes, fn {type, code} -> if Map.get(map, "t") == code, do: type end)
 
     cond do
       not (is_integer(version) and version == @version) ->
@@ -95,8 +158,10 @@ defmodule Temporal.Nexus.OperationToken do
       not is_binary(Map.get(map, "ns")) ->
         {:error, :invalid_token}
 
-      type == :workflow_run and
-          not (is_binary(Map.get(map, "wid")) and Map.get(map, "wid") != "") ->
+      not Enum.all?(required(type), &filled?(map, &1)) ->
+        {:error, :invalid_token}
+
+      not (is_nil(Map.get(map, "rid")) or is_binary(Map.get(map, "rid"))) ->
         {:error, :invalid_token}
 
       true ->
@@ -105,8 +170,17 @@ defmodule Temporal.Nexus.OperationToken do
            version: version,
            type: type,
            namespace: Map.get(map, "ns"),
-           workflow_id: Map.get(map, "wid")
+           workflow_id: Map.get(map, "wid"),
+           run_id: presence(Map.get(map, "rid")),
+           activity_id: Map.get(map, "aid"),
+           update_id: Map.get(map, "uid")
          }}
     end
   end
+
+  defp required(:workflow_run), do: ["wid"]
+  defp required(:activity), do: ["aid"]
+  defp required(:workflow_update), do: ["wid", "uid"]
+
+  defp filled?(map, key), do: is_binary(Map.get(map, key)) and Map.get(map, key) != ""
 end

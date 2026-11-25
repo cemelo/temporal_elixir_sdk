@@ -148,7 +148,9 @@ defmodule Temporal.Workflow.Command do
       header: header(codec, Keyword.get(options, :headers)),
       memo: memo(codec, Keyword.get(options, :memo)),
       search_attributes: search_attributes(codec, Keyword.get(options, :search_attributes)),
-      priority: Keyword.get(options, :priority)
+      priority: Keyword.get(options, :priority),
+      versioning_override:
+        Temporal.Common.VersioningOverride.to_proto(Keyword.get(options, :versioning_override))
     }
 
     command(
@@ -203,7 +205,7 @@ defmodule Temporal.Workflow.Command do
       endpoint: endpoint,
       service: service,
       operation: operation,
-      input: Codec.encode_one(codec, input),
+      input: nexus_input(codec, input),
       schedule_to_close_timeout:
         Duration.to_proto(Keyword.get(options, :schedule_to_close_timeout)),
       schedule_to_start_timeout:
@@ -218,6 +220,14 @@ defmodule Temporal.Workflow.Command do
       attrs,
       options
     )
+  end
+
+  # A system envelope is already the wire form the server reads; converting or codec-encoding it
+  # would hide the request from the server it is addressed to.
+  defp nexus_input(codec, input) do
+    if Temporal.Workflow.SystemNexus.system_payload?(input),
+      do: input,
+      else: Codec.encode_one(codec, input)
   end
 
   def cancel_nexus(scheduled_event_id) do

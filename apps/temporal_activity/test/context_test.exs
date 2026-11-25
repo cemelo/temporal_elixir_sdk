@@ -239,15 +239,15 @@ defmodule Temporal.Activity.ContextTest do
 
       context = %{
         base
-        | task: Map.put(base.task, :heartbeat_timeout, 200),
+        | task: Map.put(base.task, :heartbeat_timeout, 2_000),
           deadline: :infinity,
-          heartbeat_timeout: 200
+          heartbeat_timeout: 2_000
       }
 
       {:ok, manager} =
         Heartbeat.start(self(), context,
           heartbeat_throttle_interval: 30_000,
-          local_timeout_buffer_for_activities: 20
+          local_timeout_buffer_for_activities: 200
         )
 
       Context.attach(%{context | heartbeat_manager: manager})
@@ -257,8 +257,10 @@ defmodule Temporal.Activity.ContextTest do
         Context.detach()
       end)
 
+      # Heartbeats at a quarter of the timeout, so a busy machine stretching a sleep does not
+      # itself cause the timeout this test says must not happen.
       for _ <- 1..4 do
-        Process.sleep(100)
+        Process.sleep(500)
         assert :ok = Context.heartbeat(:still_here)
       end
 

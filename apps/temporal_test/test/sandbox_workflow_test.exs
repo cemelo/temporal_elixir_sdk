@@ -22,7 +22,9 @@ defmodule Temporal.SandboxWorkflowTest do
   setup do
     {:ok, environment} =
       Temporal.Testing.TestWorkflowEnvironment.create_sandbox(
-        image: System.get_env("TEMPORAL_DOCKER_IMAGE") || "temporalio/temporal:latest"
+        image:
+          System.get_env("TEMPORAL_DOCKER_IMAGE") ||
+            Temporal.Testing.Downloader.default_docker_image()
       )
 
     task_queue = "elixir-sdk-#{System.unique_integer([:positive])}"

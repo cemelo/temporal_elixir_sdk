@@ -17,6 +17,105 @@ defmodule Temporal.Client.ActivityApiTest do
     def __temporal_activity_type__, do: "test-activity"
   end
 
+  defmodule ActivityDispatcher do
+    @behaviour Temporal.Client.EagerDispatch
+
+    @impl true
+    def reserve(_namespace, _task_queue), do: :error
+
+    @impl true
+    def reserve_activity(namespace, task_queue) do
+      send(self(), {:eager_activity_reserved, namespace, task_queue})
+      {:ok, :activity_reservation}
+    end
+
+    @impl true
+    def dispatch(reservation, task) do
+      send(self(), {:eager_dispatched, reservation, task})
+      :ok
+    end
+
+    @impl true
+    def release(reservation) do
+      send(self(), {:eager_released, reservation})
+      :ok
+    end
+  end
+
+  defmodule WorkflowOnlyDispatcher do
+    @behaviour Temporal.Client.EagerDispatch
+
+    @impl true
+    def reserve(_namespace, _task_queue), do: {:ok, :workflow_reservation}
+    @impl true
+    def dispatch(_reservation, _task), do: :ok
+    @impl true
+    def release(_reservation), do: :ok
+  end
+
+  describe "eager standalone Activity start" do
+    test "requests eager execution and dispatches the task the server returns" do
+      task = %WS.PollActivityTaskQueueResponse{task_token: "token", activity_id: "activity-id"}
+
+      {connection, _calls} =
+        connection(fn %{rpc: :start_activity_execution} ->
+          {:ok, %WS.StartActivityExecutionResponse{run_id: "run-id", eager_activity_task: task}}
+        end)
+
+      assert {:ok, %ActivityHandle{run_id: "run-id"}} =
+               Activity.start(Activity.new(connection), TestActivity, [],
+                 id: "activity-id",
+                 task_queue: "queue",
+                 request_eager_execution: true,
+                 eager_dispatcher: ActivityDispatcher
+               )
+
+      assert_receive {:rpc, :start_activity_execution, request, _options}
+      assert request.request_eager_execution
+      assert_received {:eager_activity_reserved, "default", "queue"}
+      assert_received {:eager_dispatched, :activity_reservation, ^task}
+    end
+
+    test "releases the slot when the server returns no task or the start fails" do
+      {connection, _calls} =
+        connection(fn %{rpc: :start_activity_execution} ->
+          {:ok, %WS.StartActivityExecutionResponse{run_id: "run-id"}}
+        end)
+
+      options = [
+        id: "activity-id",
+        task_queue: "queue",
+        request_eager_execution: true,
+        eager_dispatcher: ActivityDispatcher
+      ]
+
+      assert {:ok, _handle} = Activity.start(Activity.new(connection), TestActivity, [], options)
+      assert_received {:eager_released, :activity_reservation}
+
+      {failing, _calls} = connection(fn _input -> {:error, :unavailable} end)
+      assert {:error, _} = Activity.start(Activity.new(failing), TestActivity, [], options)
+      assert_received {:eager_released, :activity_reservation}
+    end
+
+    test "drops the flag when no local Worker can serve an eager Activity" do
+      {connection, _calls} =
+        connection(fn %{rpc: :start_activity_execution} ->
+          {:ok, %WS.StartActivityExecutionResponse{run_id: "run-id"}}
+        end)
+
+      assert {:ok, _handle} =
+               Activity.start(Activity.new(connection), TestActivity, [],
+                 id: "activity-id",
+                 task_queue: "queue",
+                 request_eager_execution: true,
+                 eager_dispatcher: WorkflowOnlyDispatcher
+               )
+
+      assert_receive {:rpc, :start_activity_execution, request, _options}
+      refute request.request_eager_execution
+    end
+  end
+
   test "starts standalone Activities with typed options and returns a durable handle" do
     {connection, _calls} =
       connection(fn %{rpc: :start_activity_execution} ->
@@ -101,26 +200,27 @@ defmodule Temporal.Client.ActivityApiTest do
     assert pause.reason == "pause"
 
     assert {:ok, _} =
-             ActivityHandle.unpause(handle,
-               reason: "resume",
-               reset_attempts: true,
-               reset_heartbeat: true
-             )
+             ActivityHandle.unpause(handle, reason: "resume", request_id: "unpause-id")
 
     assert_receive {:rpc, :unpause_activity_execution, unpause, _}
     assert unpause.reason == "resume"
-    assert unpause.reset_attempts
-    assert unpause.reset_heartbeat
+    assert unpause.request_id == "unpause-id"
+    refute Map.has_key?(unpause, :reset_attempts)
+    refute Map.has_key?(unpause, :reset_heartbeat)
 
     assert {:ok, _} =
              ActivityHandle.reset(handle,
                keep_paused: true,
-               restore_original_options: true
+               restore_original_options: true,
+               reset_heartbeat: true,
+               request_id: "reset-id"
              )
 
     assert_receive {:rpc, :reset_activity_execution, reset, _}
     assert reset.keep_paused
     assert reset.restore_original_options
+    assert reset.reset_heartbeat
+    assert reset.request_id == "reset-id"
 
     activity_options = %ActivityOptions{}
     update_mask = %Google.Protobuf.FieldMask{paths: ["start_to_close_timeout"]}

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-API_TAG="v1.63.4"
-API_CLOUD_TAG="v0.19.0"
+API_TAG="v1.64.3"
+API_CLOUD_TAG="v0.27.0"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/apps/temporal_proto/lib"

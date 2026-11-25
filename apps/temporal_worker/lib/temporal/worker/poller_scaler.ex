@@ -37,7 +37,14 @@ defmodule Temporal.Worker.PollerScaler do
   therefore counts the supervisor's children first. The same reconciliation covers a partial start
   or stop failure, which desynchronises a remembered count in exactly the same way.
 
-  Off by default. Enable with `poller_autoscaling: true`.
+  ## Enabling
+
+  `poller_autoscaling: true` turns it on, and `poller_autoscaling: false` keeps it off.
+
+  A Worker that sets neither that option nor any poller count (`:workflow_pollers`,
+  `:activity_pollers`, `:nexus_pollers`) is enrolled automatically when its Namespace advertises
+  the `poller_autoscaling_auto_enroll` capability — the server's way of making autoscaling the
+  default — with up to 100 pollers per task type. Otherwise it keeps its fixed pollers.
   """
 
   use GenServer
@@ -49,6 +56,13 @@ defmodule Temporal.Worker.PollerScaler do
   @defaults [
     min_pollers: 1,
     max_pollers: 10,
+    scale_down_interval_ms: 30_000
+  ]
+
+  # The bounds the other SDKs use when the server, not the user, turned autoscaling on.
+  @auto_enroll_defaults [
+    min_pollers: 1,
+    max_pollers: 100,
     scale_down_interval_ms: 30_000
   ]
 
@@ -68,9 +82,27 @@ defmodule Temporal.Worker.PollerScaler do
   @doc false
   def status(scaler), do: GenServer.call(scaler, :status)
 
+  @doc """
+  The poller count this scaler is currently holding per task type, or `%{}` while it is not
+  scaling. Reported to the server on polls and in Worker heartbeats.
+  """
+  @spec targets(GenServer.server()) :: %{optional(atom()) => non_neg_integer()}
+  def targets(scaler), do: GenServer.call(scaler, :targets, 1_000)
+
+  @doc """
+  Tells the scaler what the Namespace advertises.
+
+  A scaler started for a Worker that left its pollers unconfigured stays idle until the Namespace
+  says Workers should enrol in autoscaling by default; this is how it finds out.
+  """
+  @spec namespace_info(GenServer.server(), Temporal.Worker.NamespaceInfo.t()) :: :ok
+  def namespace_info(scaler, info), do: GenServer.cast(scaler, {:namespace_info, info})
+
   @impl true
   def init(options) do
-    config = Keyword.merge(@defaults, Keyword.take(options, Keyword.keys(@defaults)))
+    auto_enroll? = Keyword.get(options, :auto_enroll?, false)
+    defaults = if auto_enroll?, do: @auto_enroll_defaults, else: @defaults
+    config = Keyword.merge(defaults, Keyword.take(options, Keyword.keys(@defaults)))
     static_counts = Map.new(Keyword.get(options, :static_counts, %{}))
 
     {:ok,
@@ -79,6 +111,8 @@ defmodule Temporal.Worker.PollerScaler do
        worker_options: Keyword.fetch!(options, :worker_options),
        poller_module: Keyword.get(options, :poller_module, Poller),
        config: Map.new(config),
+       active?: Keyword.get(options, :active?, true),
+       auto_enroll?: auto_enroll?,
        static_counts: static_counts,
        counts: static_counts,
        last_scale_down: %{}
@@ -91,7 +125,26 @@ defmodule Temporal.Worker.PollerScaler do
     {:reply, state.counts, state}
   end
 
+  def handle_call(:targets, _from, %{active?: false} = state), do: {:reply, %{}, state}
+
+  def handle_call(:targets, _from, state) do
+    state = reconcile(state)
+    {:reply, state.counts, state}
+  end
+
   @impl true
+  def handle_cast({:namespace_info, info}, state) do
+    enrol? =
+      state.auto_enroll? and
+        Temporal.Worker.NamespaceInfo.capability?(info, :poller_autoscaling_auto_enroll)
+
+    {:noreply, if(enrol?, do: %{state | active?: true}, else: state)}
+  end
+
+  # An idle scaler ignores hints: the Worker asked for a fixed number of pollers, or the
+  # Namespace has not said autoscaling should be the default.
+  def handle_cast({:decision, _type, _delta}, %{active?: false} = state), do: {:noreply, state}
+
   def handle_cast({:decision, type, delta}, state) when delta > 0 do
     {:noreply, state |> reconcile() |> scale_up(type, delta)}
   end

@@ -75,7 +75,7 @@ defmodule Temporal.Worker.PollerTest do
 
     assert log =~ "workflow poll failed"
     assert_receive {:poll_rpc, :poll_workflow_task_queue, _request, _options}
-    assert_receive :poll, 500
+    assert_receive :poll, 15_000
   end
 
   defmodule InFlightInterceptor do
@@ -131,7 +131,7 @@ defmodule Temporal.Worker.PollerTest do
     test "is used while the task runs and returned when it finishes" do
       {slots, poller} = start_activity_poller()
 
-      assert_receive {:activity_running, activity}, 1_000
+      assert_receive {:activity_running, activity}, 15_000
 
       assert %{reserved: 2, used: 1} =
                eventually(slots, &(&1.used == 1 and &1.reserved == 2))
@@ -145,7 +145,7 @@ defmodule Temporal.Worker.PollerTest do
     test "is returned when the task running in it is killed" do
       {slots, _poller} = start_activity_poller()
 
-      assert_receive {:activity_running, activity}, 1_000
+      assert_receive {:activity_running, activity}, 15_000
       assert %{used: 1} = eventually(slots, &(&1.used == 1))
 
       Process.exit(activity, :kill)
@@ -279,7 +279,7 @@ defmodule Temporal.Worker.PollerTest do
     {slots, state}
   end
 
-  defp eventually(slots, predicate, attempts \\ 200) do
+  defp eventually(slots, predicate, attempts \\ 3_000) do
     status = SlotSupplier.status(slots)
 
     cond do

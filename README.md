@@ -216,8 +216,9 @@ mix test.ci           # everything except sandbox; fails if the server is unavai
 | `TEMPORAL_INTEGRATION=0` | Skip end-to-end tests |
 | `TEMPORAL_SANDBOX=1` | Include Docker-backed sandbox tests in a normal run |
 | `TEMPORAL_REQUIRE_INTEGRATION=1` | Fail rather than skip when the server is unavailable |
-| `TEMPORAL_CLI_VERSION` | Override the pinned Temporal CLI version (e.g. `v1.8.1`) |
-| `TEMPORAL_TEST_SERVER_VERSION` | Override the pinned test-server version (e.g. `v1.37.0`) |
+| `TEMPORAL_CLI_VERSION` | Override the pinned Temporal CLI version (e.g. `v1.10.1`) |
+| `TEMPORAL_TEST_SERVER_VERSION` | Override the pinned test-server version (e.g. `v1.41.1`) |
+| `TEMPORAL_CLI_PREVIEW_VERSION` | Override the prerelease CLI used by tests for features no stable server implements yet |
 
 Both binary versions are pinned to constants in `Temporal.Testing.Downloader`, so a suite that runs
 on every commit does not change what it tests against because an unrelated release happened. Bump

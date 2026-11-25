@@ -21,6 +21,7 @@ defmodule Temporal.Cloud.Namespaces do
   defcall(:add_region, :add_namespace_region)
   defcall(:delete_region, :delete_namespace_region)
   defcall(:update_tags, :update_namespace_tags)
+  defcall(:move_to_project, :move_namespace_to_project)
   defcall(:capacity_info, :get_namespace_capacity_info)
 
   defcall(:create_export_sink, :create_namespace_export_sink)

@@ -65,8 +65,13 @@ defmodule Temporal.Client.ActivityHandle do
         {:ok, %{outcome: %{value: nil}}} ->
           poll(handle, input, deadline)
 
-        {:ok, %{outcome: outcome}} when not is_nil(outcome) ->
-          decode_outcome(scoped(handle, input.options), outcome)
+        {:ok, %{outcome: outcome} = response} when not is_nil(outcome) ->
+          handle
+          |> scoped(input.options)
+          |> Connection.for_nexus_outcome(
+            Map.get(response, :propagated_nexus_serialization_context)
+          )
+          |> decode_outcome(outcome)
 
         {:ok, _response} ->
           poll(handle, input, deadline)
@@ -165,6 +170,7 @@ defmodule Temporal.Client.ActivityHandle do
     request = %WS.PauseActivityExecutionRequest{
       namespace: namespace(handle, options),
       activity_id: handle.activity_id,
+      resource_id: Temporal.Common.ResourceId.activity(handle.activity_id),
       run_id: handle.run_id || "",
       identity: handle.connection.identity,
       reason: reason,
@@ -178,11 +184,11 @@ defmodule Temporal.Client.ActivityHandle do
     request = %WS.UnpauseActivityExecutionRequest{
       namespace: namespace(handle, options),
       activity_id: handle.activity_id,
+      resource_id: Temporal.Common.ResourceId.activity(handle.activity_id),
       run_id: handle.run_id || "",
       identity: handle.connection.identity,
       reason: Keyword.get(options, :reason, ""),
-      reset_attempts: Keyword.get(options, :reset_attempts, false),
-      reset_heartbeat: Keyword.get(options, :reset_heartbeat, false)
+      request_id: Keyword.get_lazy(options, :request_id, &UUID.v4/0)
     }
 
     rpc(handle, :unpause_activity_execution, request, options)
@@ -192,10 +198,13 @@ defmodule Temporal.Client.ActivityHandle do
     request = %WS.ResetActivityExecutionRequest{
       namespace: namespace(handle, options),
       activity_id: handle.activity_id,
+      resource_id: Temporal.Common.ResourceId.activity(handle.activity_id),
       run_id: handle.run_id || "",
       identity: handle.connection.identity,
       keep_paused: Keyword.get(options, :keep_paused, false),
-      restore_original_options: Keyword.get(options, :restore_original_options, false)
+      restore_original_options: Keyword.get(options, :restore_original_options, false),
+      reset_heartbeat: Keyword.get(options, :reset_heartbeat, false),
+      request_id: Keyword.get_lazy(options, :request_id, &UUID.v4/0)
     }
 
     rpc(handle, :reset_activity_execution, request, options)
@@ -205,11 +214,13 @@ defmodule Temporal.Client.ActivityHandle do
     request = %WS.UpdateActivityExecutionOptionsRequest{
       namespace: namespace(handle, options),
       activity_id: handle.activity_id,
+      resource_id: Temporal.Common.ResourceId.activity(handle.activity_id),
       run_id: handle.run_id || "",
       identity: handle.connection.identity,
       activity_options: activity_options,
       update_mask: update_mask,
-      restore_original: Keyword.get(options, :restore_original, false)
+      restore_original: Keyword.get(options, :restore_original, false),
+      request_id: Keyword.get_lazy(options, :request_id, &UUID.v4/0)
     }
 
     rpc(handle, :update_activity_execution_options, request, options)

@@ -47,6 +47,22 @@ defmodule Temporal.Api.Enums.V1.WorkflowTaskFailedCause do
   field :WORKFLOW_TASK_FAILED_CAUSE_PAYLOADS_TOO_LARGE, 37
   field :WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE, 38
   field :WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_PAUSE_REQUESTED_BEFORE_TASK_STARTED, 39
+  field :WORKFLOW_TASK_FAILED_CAUSE_REQUEST_TOO_LARGE, 40
+end
+
+defmodule Temporal.Api.Enums.V1.ActivityTaskFailedCause do
+  @moduledoc false
+
+  use Protobuf,
+    enum: true,
+    full_name: "temporal.api.enums.v1.ActivityTaskFailedCause",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  field :ACTIVITY_TASK_FAILED_CAUSE_UNSPECIFIED, 0
+  field :ACTIVITY_TASK_FAILED_CAUSE_PAYLOADS_TOO_LARGE, 1
+  field :ACTIVITY_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE, 2
+  field :ACTIVITY_TASK_FAILED_CAUSE_ACTIVITY_WORKER_UNHANDLED_FAILURE, 3
 end
 
 defmodule Temporal.Api.Enums.V1.StartChildWorkflowExecutionFailedCause do
@@ -113,6 +129,9 @@ defmodule Temporal.Api.Enums.V1.ResourceExhaustedCause do
   field :RESOURCE_EXHAUSTED_CAUSE_CIRCUIT_BREAKER_OPEN, 8
   field :RESOURCE_EXHAUSTED_CAUSE_OPS_LIMIT, 9
   field :RESOURCE_EXHAUSTED_CAUSE_WORKER_DEPLOYMENT_LIMITS, 10
+  field :RESOURCE_EXHAUSTED_CAUSE_BANDWIDTH_LIMIT, 11
+  field :RESOURCE_EXHAUSTED_CAUSE_CALLER_RPS_LIMIT, 12
+  field :RESOURCE_EXHAUSTED_CAUSE_SHARD_PERSISTENCE_LIMIT, 13
 end
 
 defmodule Temporal.Api.Enums.V1.ResourceExhaustedScope do

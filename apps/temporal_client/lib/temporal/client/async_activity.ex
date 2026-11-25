@@ -61,6 +61,7 @@ defmodule Temporal.Client.AsyncActivity do
       workflow_id: workflow_id(options),
       run_id: Keyword.get(options, :run_id, ""),
       activity_id: activity_id,
+      resource_id: Temporal.Common.ResourceId.for_activity(workflow_id(options), activity_id),
       result: Connection.encode(id_scoped(client, activity_id, options), [result]),
       identity: client.connection.identity
     }
@@ -89,6 +90,7 @@ defmodule Temporal.Client.AsyncActivity do
       workflow_id: workflow_id(options),
       run_id: Keyword.get(options, :run_id, ""),
       activity_id: activity_id,
+      resource_id: Temporal.Common.ResourceId.for_activity(workflow_id(options), activity_id),
       details: Connection.encode(id_scoped(client, activity_id, options), List.wrap(details)),
       identity: client.connection.identity
     }
@@ -121,6 +123,7 @@ defmodule Temporal.Client.AsyncActivity do
       workflow_id: workflow_id(options),
       run_id: Keyword.get(options, :run_id, ""),
       activity_id: activity_id,
+      resource_id: Temporal.Common.ResourceId.for_activity(workflow_id(options), activity_id),
       failure: FailureConverter.to_failure(reason, [], scoped),
       identity: client.connection.identity,
       last_heartbeat_details:
@@ -149,6 +152,7 @@ defmodule Temporal.Client.AsyncActivity do
       workflow_id: workflow_id(options),
       run_id: Keyword.get(options, :run_id, ""),
       activity_id: activity_id,
+      resource_id: Temporal.Common.ResourceId.for_activity(workflow_id(options), activity_id),
       details: Connection.encode(id_scoped(client, activity_id, options), List.wrap(details)),
       identity: client.connection.identity
     }

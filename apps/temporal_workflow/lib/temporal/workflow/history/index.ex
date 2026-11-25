@@ -210,7 +210,7 @@ defmodule Temporal.Workflow.History.Index do
       event_id: event.event_id,
       name: attrs.signal_name,
       args: Codec.decode(codec, attrs.input),
-      headers: attrs.header,
+      headers: Temporal.Common.Payloads.codec_decode_header(attrs.header, codec),
       after_command_count: index.command_count
     }
 

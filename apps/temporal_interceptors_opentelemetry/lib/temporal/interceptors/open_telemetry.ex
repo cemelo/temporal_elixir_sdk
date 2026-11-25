@@ -28,6 +28,18 @@ defmodule Temporal.Interceptors.OpenTelemetry do
   than starting a detached one. Context travels in the private `_tracer-data` header — see
   `Temporal.Common.TraceContext`.
 
+  ## Encoding the trace header
+
+  By default the trace header is written in clear text, so it can be read without codec keys.
+  Setting
+
+      config :temporal_interceptors_opentelemetry, encode_client_headers: true
+
+  makes client-side stages run this interceptor's own header — and only that header — through
+  the client's payload codecs. Workers that should continue the trace then need
+  `codec_headers: true`; a Worker without it sees an undecoded header and starts a new trace.
+  Headers a Workflow emits are governed by the Worker's `:codec_headers` option, not by this.
+
   ## Replay safety
 
   A Workflow Task is executed again for every replay, and each replay would otherwise emit a fresh
@@ -165,10 +177,28 @@ defmodule Temporal.Interceptors.OpenTelemetry do
 
   defp inject_context(operation, input) when operation in @outbound do
     inject = &injector/1
-    update_headers(input, &TraceContext.put(&1, inject))
+    input = update_headers(input, &TraceContext.put(&1, inject))
+
+    if operation not in @workflow_stages and encode_client_headers?(),
+      do: update_headers(input, &encode_trace_header/1),
+      else: input
   end
 
   defp inject_context(_operation, input), do: input
+
+  defp encode_client_headers?,
+    do: Application.get_env(:temporal_interceptors_opentelemetry, :encode_client_headers, false)
+
+  # Only this interceptor's own header is marked; headers the application supplied are left as
+  # the application wrote them.
+  defp encode_trace_header(headers) do
+    key = TraceContext.header_key()
+
+    case Map.fetch(headers, key) do
+      {:ok, value} -> Map.put(headers, key, Temporal.Common.Payloads.codec_encoded(value))
+      :error -> headers
+    end
+  end
 
   # Configurable so injection wiring can be tested without an OpenTelemetry SDK.
   defp injector(carrier) do

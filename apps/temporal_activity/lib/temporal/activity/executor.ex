@@ -166,7 +166,15 @@ defmodule Temporal.Activity.Executor do
       current_attempt_scheduled_time: Map.get(task, :current_attempt_scheduled_time),
       is_local?: Keyword.get(options, :is_local?, false),
       heartbeat_details: Connection.decode(connection, task.heartbeat_details),
-      headers: Temporal.Common.Payloads.decode_header(task.header, connection)
+      headers:
+        Temporal.Common.Payloads.decode_header(task.header, header_context(connection, options))
     }
+  end
+
+  # The Worker's `:codec_headers` option, carried on the context the header helpers read.
+  defp header_context(connection, options) do
+    if Keyword.get(options, :codec_headers, false) == true,
+      do: Map.put(Map.from_struct(connection), :codec_headers, true),
+      else: connection
   end
 end

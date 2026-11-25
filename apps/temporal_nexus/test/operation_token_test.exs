@@ -126,4 +126,43 @@ defmodule Temporal.Nexus.OperationTokenTest do
       assert {:error, :invalid_token} = OperationToken.decode(123)
     end
   end
+
+  describe "the Activity and Workflow-Update token types" do
+    defp json(encoded), do: encoded |> Base.url_decode64!(padding: false)
+
+    test "an Activity token is t:2 with the Activity id and run id, in the cross-SDK key order" do
+      token = OperationToken.activity("ns", "activity-1", "run-1")
+
+      assert json(OperationToken.encode(token)) ==
+               ~s({"t":2,"ns":"ns","aid":"activity-1","rid":"run-1"})
+
+      assert {:ok, ^token} = OperationToken.decode(OperationToken.encode(token))
+    end
+
+    test "an Update token is t:3 and leaves out an unknown run id entirely" do
+      pinned = OperationToken.workflow_update("ns", "wf-1", "run-1", "update-1")
+      latest = OperationToken.workflow_update("ns", "wf-1", "", "update-1")
+
+      assert json(OperationToken.encode(pinned)) ==
+               ~s({"t":3,"ns":"ns","wid":"wf-1","rid":"run-1","uid":"update-1"})
+
+      assert json(OperationToken.encode(latest)) ==
+               ~s({"t":3,"ns":"ns","wid":"wf-1","uid":"update-1"})
+
+      assert {:ok, ^pinned} = OperationToken.decode(OperationToken.encode(pinned))
+
+      assert {:ok, %OperationToken{run_id: nil}} =
+               OperationToken.decode(OperationToken.encode(latest))
+    end
+
+    test "a token missing what its type needs is rejected" do
+      missing_update_id = Base.url_encode64(~s({"t":3,"ns":"ns","wid":"wf-1"}), padding: false)
+      missing_activity = Base.url_encode64(~s({"t":2,"ns":"ns"}), padding: false)
+      unknown_type = Base.url_encode64(~s({"t":9,"ns":"ns","wid":"wf-1"}), padding: false)
+
+      assert OperationToken.decode(missing_update_id) == {:error, :invalid_token}
+      assert OperationToken.decode(missing_activity) == {:error, :invalid_token}
+      assert OperationToken.decode(unknown_type) == {:error, :invalid_token}
+    end
+  end
 end

@@ -96,7 +96,9 @@ defmodule Temporal.Client.Workflow do
       converted
       | request_eager_execution: reservation != nil,
         on_conflict_options: Keyword.get(options, :on_conflict_options),
-        completion_callbacks: Keyword.get(options, :completion_callbacks, [])
+        completion_callbacks: Keyword.get(options, :completion_callbacks, []),
+        propagated_nexus_serialization_context:
+          Keyword.get(options, :propagated_nexus_serialization_context)
     }
 
     case Service.rpc(connection, :workflow, :start_workflow_execution, request, options) do
@@ -657,7 +659,14 @@ defmodule Temporal.Client.Workflow do
           name: to_string(update_name),
           args: Connection.encode(scoped, args),
           header: Payloads.header(Keyword.get(options, :headers), connection)
-        }
+        },
+        # Set by a Nexus handler backing an operation with this Update: the request id makes a
+        # retried Nexus start idempotent, and the callback delivers the Update's outcome.
+        request_id: Keyword.get(options, :request_id, ""),
+        completion_callbacks: Keyword.get(options, :completion_callbacks, []),
+        links: Keyword.get(options, :links, []),
+        propagated_nexus_serialization_context:
+          Keyword.get(options, :propagated_nexus_serialization_context)
       }
     }
 
@@ -695,9 +704,11 @@ defmodule Temporal.Client.Workflow do
       workflow_start_delay: Duration.to_proto(Keyword.get(options, :start_delay)),
       user_metadata: UserMetadata.to_proto(Keyword.get(options, :user_metadata)),
       links: Keyword.get(options, :links, []),
-      versioning_override: Keyword.get(options, :versioning_override),
+      versioning_override:
+        Temporal.Common.VersioningOverride.to_proto(Keyword.get(options, :versioning_override)),
       priority: Keyword.get(options, :priority),
-      time_skipping_config: Keyword.get(options, :time_skipping_config)
+      time_skipping_config:
+        Temporal.Client.TimeSkipping.config(Keyword.get(options, :time_skipping_config))
     }
   end
 

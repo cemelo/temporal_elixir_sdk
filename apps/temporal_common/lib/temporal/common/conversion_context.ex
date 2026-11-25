@@ -3,11 +3,13 @@ defmodule Temporal.Common.ConversionContext do
   Applies a data converter and optional payload codec chain.
 
   A conversion context may be a legacy data-converter module or any map or struct exposing
-  `:data_converter` and `:payload_codecs` fields.
+  `:data_converter` and `:payload_codecs` fields. A context that also carries
+  `:external_storage` has large payloads stored through it after encoding and retrieved before
+  decoding; see `Temporal.Common.ExternalStorage`.
   """
 
   alias Temporal.Api.Common.V1.Payloads
-  alias Temporal.Common.{DataConverter, PayloadCodec, SerializationContext}
+  alias Temporal.Common.{DataConverter, ExternalStorage, PayloadCodec, SerializationContext}
 
   @type t ::
           module()
@@ -25,6 +27,13 @@ defmodule Temporal.Common.ConversionContext do
     {:ok, payloads} =
       PayloadCodec.encode(payload_codecs, payloads, serialization_context(context))
 
+    payloads =
+      ExternalStorage.store(
+        ExternalStorage.from_context(context),
+        payloads,
+        serialization_context(context)
+      )
+
     %Payloads{payloads: payloads}
   end
 
@@ -34,12 +43,35 @@ defmodule Temporal.Common.ConversionContext do
   def decode(context, %Payloads{payloads: payloads}) do
     data_converter = data_converter(context)
     payload_codecs = payload_codecs(context)
+    payloads = ExternalStorage.retrieve(ExternalStorage.from_context(context), payloads)
 
     {:ok, payloads} =
       PayloadCodec.decode(payload_codecs, payloads, serialization_context(context))
 
     DataConverter.decode(data_converter, %Payloads{payloads: payloads})
   end
+
+  @doc """
+  Whether `context` opted in to running the payload codec chain over headers.
+
+  Off unless the context carries `codec_headers: true`, which a Worker sets from its
+  `:codec_headers` option. See `Temporal.Common.Payloads.header/2`.
+  """
+  @spec codec_headers?(t()) :: boolean()
+  def codec_headers?(%{codec_headers: true}), do: true
+  def codec_headers?(_context), do: false
+
+  @doc """
+  Runs already-converted payloads through the codec chain with this context's serialization
+  context, in the given direction. Returns `{:ok, payloads}` or the codec's error.
+  """
+  @spec codec(t(), :encode | :decode, [Temporal.Api.Common.V1.Payload.t()]) ::
+          {:ok, [Temporal.Api.Common.V1.Payload.t()]} | {:error, term()}
+  def codec(context, :encode, payloads),
+    do: PayloadCodec.encode(payload_codecs(context), payloads, serialization_context(context))
+
+  def codec(context, :decode, payloads),
+    do: PayloadCodec.decode(payload_codecs(context), payloads, serialization_context(context))
 
   @doc "The data converter `context` carries."
   @spec data_converter(t()) :: module()

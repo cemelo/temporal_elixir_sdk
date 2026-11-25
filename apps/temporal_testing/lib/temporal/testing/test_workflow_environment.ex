@@ -123,7 +123,7 @@ defmodule Temporal.Testing.TestWorkflowEnvironment do
   defp start_sandbox(docker, options) do
     port = Keyword.get_lazy(options, :port, &free_port/0)
     name = "temporal-elixir-#{System.unique_integer([:positive])}"
-    image = Keyword.get(options, :image, "temporalio/temporal:latest")
+    image = Keyword.get(options, :image, Temporal.Testing.Downloader.default_docker_image())
 
     args =
       ["run", "--rm", "--detach", "--name", name, "--publish", "#{port}:7233", image] ++
@@ -509,6 +509,7 @@ defmodule Temporal.Testing.TestWorkflowEnvironment do
     :retry,
     :data_converter,
     :payload_codecs,
+    :external_storage,
     :encode_common_attributes,
     :interceptors,
     :metadata,

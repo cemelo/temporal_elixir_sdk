@@ -11,7 +11,16 @@ defmodule Temporal.Client.WorkflowUpdateHandle do
   @retry_delay 10
 
   @enforce_keys [:connection, :workflow_id, :update_id]
-  defstruct [:connection, :workflow_id, :run_id, :update_id, :outcome]
+  defstruct [
+    :connection,
+    :workflow_id,
+    :run_id,
+    :update_id,
+    :outcome,
+    :stage,
+    :link,
+    :nexus_outcome
+  ]
 
   @type t :: %__MODULE__{}
 
@@ -62,8 +71,11 @@ defmodule Temporal.Client.WorkflowUpdateHandle do
                run_id: handle.run_id,
                message: "failed to poll Workflow Update result"
              ) do
-          {:ok, %{outcome: outcome}} when not is_nil(outcome) ->
-            decode_outcome(handle, outcome)
+          {:ok, %{outcome: outcome} = response} when not is_nil(outcome) ->
+            propagated =
+              Map.get(response, :propagated_nexus_serialization_context) || handle.nexus_outcome
+
+            decode_outcome(%{handle | nexus_outcome: propagated}, outcome)
 
           {:ok, _response} ->
             retry_result(handle, request, deadline, options)
@@ -125,11 +137,14 @@ defmodule Temporal.Client.WorkflowUpdateHandle do
 
   defp decode_outcome(_handle, outcome), do: {:error, {:unknown_update_outcome, outcome}}
 
+  # An Update sent by a Nexus handler has its outcome written for the Nexus caller.
   defp scoped(handle) do
-    Connection.with_serialization_context(handle.connection,
+    handle.connection
+    |> Connection.with_serialization_context(
       workflow_id: handle.workflow_id,
       run_id: if(handle.run_id in [nil, ""], do: nil, else: handle.run_id)
     )
+    |> Connection.for_nexus_outcome(handle.nexus_outcome)
   end
 
   defp result_deadline(options) do

@@ -63,7 +63,9 @@ defmodule Temporal.Common.Retry do
     max_elapsed_ms: 60_000
   ]
 
-  defstruct Keyword.merge(@defaults, enabled?: true)
+  # `:sleep` is how a wait is performed. It is a seam for tests, which assert the intervals the
+  # policy chose instead of inferring them from elapsed time; nothing sets it in production.
+  defstruct Keyword.merge(@defaults, enabled?: true, sleep: &Process.sleep/1)
 
   @type t :: %__MODULE__{}
 
@@ -75,7 +77,7 @@ defmodule Temporal.Common.Retry do
   def config(%__MODULE__{} = config), do: config
 
   def config(options) when is_list(options) do
-    struct!(%__MODULE__{}, Keyword.take(options, Keyword.keys(@defaults) ++ [:enabled?]))
+    struct!(%__MODULE__{}, Keyword.take(options, Keyword.keys(@defaults) ++ [:enabled?, :sleep]))
   end
 
   @doc """
@@ -133,7 +135,7 @@ defmodule Temporal.Common.Retry do
         if attempt_number < config.max_attempts and
              System.monotonic_time(:millisecond) < deadline and retryable?(reason) do
           remaining = deadline - System.monotonic_time(:millisecond)
-          Process.sleep(interval |> min(remaining) |> max(0))
+          config.sleep.(interval |> min(remaining) |> max(0))
 
           attempt(
             config,

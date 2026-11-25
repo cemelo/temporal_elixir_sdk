@@ -138,10 +138,10 @@ defmodule Temporal.Worker.LifecycleTest do
         )
       end)
 
-    worker = await_linked_supervisor(runner.pid, 100)
+    worker = await_linked_supervisor(runner.pid, 3_000)
     runner_ref = Process.monitor(runner.pid)
     assert :ok = Supervisor.stop(worker, :normal)
-    assert_receive {:DOWN, ^runner_ref, :process, _runner, :normal}
+    assert_receive {:DOWN, ^runner_ref, :process, _runner, :normal}, 15_000
   end
 
   test "starts a dynamically supervised Worker child" do

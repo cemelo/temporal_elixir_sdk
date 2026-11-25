@@ -37,6 +37,12 @@ defmodule Temporal.Client.Connection do
   scope, or on a single call — keeps it; the configured key only fills the header in when nothing
   more specific has.
 
+  ## External storage
+
+  `:external_storage` takes a `Temporal.Common.ExternalStorage` (or the options to build one).
+  Payloads at or above its size threshold are then stored through a driver and replaced by a
+  reference, after the payload codecs have run. Workers started on the connection use it too.
+
   ## Capability probe
 
   `connect/1` calls `GetSystemInfo` once and records the server's version and capabilities on the
@@ -51,7 +57,7 @@ defmodule Temporal.Client.Connection do
   A scoped deadline is a ceiling, not an override: a shorter per-call timeout still wins.
   """
 
-  alias Temporal.Common.{DataConverter, PayloadCodec}
+  alias Temporal.Common.{DataConverter, ExternalStorage, PayloadCodec}
   alias Temporal.Api.Common.V1.{Payload, Payloads}
   alias Temporal.Api.Workflowservice.V1, as: WS
 
@@ -74,6 +80,7 @@ defmodule Temporal.Client.Connection do
     retry: nil,
     data_converter: Temporal.Common.DataConverter.ErlangTerm,
     payload_codecs: [],
+    external_storage: nil,
     encode_common_attributes: false,
     interceptors: [],
     metadata: %{},
@@ -167,6 +174,7 @@ defmodule Temporal.Client.Connection do
            |> Keyword.get(:data_converter, Temporal.Common.DataConverter.default())
            |> Temporal.Common.DataConverter.resolve(),
          payload_codecs: Keyword.get(options, :payload_codecs, []),
+         external_storage: external_storage(Keyword.get(options, :external_storage)),
          encode_common_attributes: Keyword.get(options, :encode_common_attributes, false),
          interceptors: Keyword.get(options, :interceptors, []),
          metadata: Map.new(Keyword.get(options, :metadata, %{})),
@@ -268,6 +276,13 @@ defmodule Temporal.Client.Connection do
     {:ok, payloads} =
       PayloadCodec.encode(connection.payload_codecs, payloads, serialization_context(connection))
 
+    payloads =
+      ExternalStorage.store(
+        connection.external_storage,
+        payloads,
+        serialization_context(connection)
+      )
+
     %Payloads{payloads: payloads}
   end
 
@@ -281,6 +296,8 @@ defmodule Temporal.Client.Connection do
   def decode(_connection, nil), do: []
 
   def decode(%__MODULE__{} = connection, %Payloads{payloads: payloads}) do
+    payloads = ExternalStorage.retrieve(connection.external_storage, payloads)
+
     {:ok, payloads} =
       PayloadCodec.decode(connection.payload_codecs, payloads, serialization_context(connection))
 
@@ -291,6 +308,16 @@ defmodule Temporal.Client.Connection do
   def decode_one(connection, payload) do
     [value] = decode(connection, %Payloads{payloads: [payload]})
     value
+  end
+
+  defp external_storage(nil), do: nil
+  defp external_storage(%ExternalStorage{} = storage), do: storage
+  defp external_storage(options) when is_list(options), do: ExternalStorage.new(options)
+
+  defp external_storage(other) do
+    raise ArgumentError,
+          ":external_storage must be a Temporal.Common.ExternalStorage or its options, got: " <>
+            inspect(other)
   end
 
   defp normalize_target(target) do
@@ -486,6 +513,24 @@ defmodule Temporal.Client.Connection do
       connection
       | serialization_context: Temporal.Common.SerializationContext.merge(base, fields)
     }
+  end
+
+  @doc """
+  The connection to read or write an outcome with, given what the server propagated.
+
+  Returns `connection` unchanged when `propagated` is `nil`. Otherwise the outcome belongs to a
+  Nexus operation and is converted under that operation's identity; see
+  `Temporal.Common.SerializationContext.from_propagated_nexus/2`.
+  """
+  @spec for_nexus_outcome(t(), nil | map()) :: t()
+  def for_nexus_outcome(%__MODULE__{} = connection, propagated) do
+    case Temporal.Common.SerializationContext.from_propagated_nexus(
+           connection.namespace,
+           propagated
+         ) do
+      nil -> connection
+      context -> %{connection | serialization_context: context}
+    end
   end
 
   @doc """

@@ -431,7 +431,11 @@ defmodule Temporal.Client.PublicApiTest do
           create_nexus_endpoint: :create_nexus_endpoint,
           update_nexus_endpoint: :update_nexus_endpoint,
           delete_nexus_endpoint: :delete_nexus_endpoint,
-          list_nexus_endpoints: :list_nexus_endpoints
+          list_nexus_endpoints: :list_nexus_endpoints,
+          soft_delete_namespace: :soft_delete_namespace,
+          restore_namespace: :restore_namespace,
+          describe_namespace_restore: :describe_namespace_restore,
+          delete_namespace: :delete_namespace
         ] do
       assert {:ok, %{operation: ^operation}} = apply(Operator, function, [client, request])
       assert_receive {:rpc, :operator, ^operation, ^request}

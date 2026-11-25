@@ -294,6 +294,14 @@ defmodule Temporal.Api.Workflowservice.V1.StartWorkflowExecutionRequest do
   field :time_skipping_config, 29,
     type: Temporal.Api.Common.V1.TimeSkippingConfig,
     json_name: "timeSkippingConfig"
+
+  field :propagated_nexus_serialization_context, 30,
+    type: Temporal.Api.Nexus.V1.PropagatedSerializationContext,
+    json_name: "propagatedNexusSerializationContext"
+
+  field :time_skipping_state_propagation, 31,
+    type: Temporal.Api.Common.V1.TimeSkippingStatePropagation,
+    json_name: "timeSkippingStatePropagation"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.StartWorkflowExecutionResponse do
@@ -355,6 +363,10 @@ defmodule Temporal.Api.Workflowservice.V1.GetWorkflowExecutionHistoryResponse do
 
   field :next_page_token, 3, type: :bytes, json_name: "nextPageToken"
   field :archived, 4, type: :bool
+
+  field :propagated_nexus_serialization_context, 5,
+    type: Temporal.Api.Nexus.V1.PropagatedSerializationContext,
+    json_name: "propagatedNexusSerializationContext"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.GetWorkflowExecutionHistoryReverseRequest do
@@ -407,6 +419,10 @@ defmodule Temporal.Api.Workflowservice.V1.PollWorkflowTaskQueueRequest do
   field :deployment_options, 6,
     type: Temporal.Api.Deployment.V1.WorkerDeploymentOptions,
     json_name: "deploymentOptions"
+
+  field :poller_pool_info, 11,
+    type: Temporal.Api.Taskqueue.V1.PollerPoolInfo,
+    json_name: "pollerPoolInfo"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.PollWorkflowTaskQueueResponse.QueriesEntry do
@@ -652,6 +668,10 @@ defmodule Temporal.Api.Workflowservice.V1.PollActivityTaskQueueRequest do
   field :deployment_options, 6,
     type: Temporal.Api.Deployment.V1.WorkerDeploymentOptions,
     json_name: "deploymentOptions"
+
+  field :poller_pool_info, 11,
+    type: Temporal.Api.Taskqueue.V1.PollerPoolInfo,
+    json_name: "pollerPoolInfo"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.PollActivityTaskQueueResponse do
@@ -715,6 +735,10 @@ defmodule Temporal.Api.Workflowservice.V1.PollActivityTaskQueueResponse do
   field :poller_groups_info, 22,
     type: Temporal.Api.Taskqueue.V1.PollerGroupsInfo,
     json_name: "pollerGroupsInfo"
+
+  field :propagated_nexus_serialization_context, 23,
+    type: Temporal.Api.Nexus.V1.PropagatedSerializationContext,
+    json_name: "propagatedNexusSerializationContext"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.RecordActivityTaskHeartbeatRequest do
@@ -864,6 +888,8 @@ defmodule Temporal.Api.Workflowservice.V1.RespondActivityTaskFailedRequest do
   field :deployment_options, 8,
     type: Temporal.Api.Deployment.V1.WorkerDeploymentOptions,
     json_name: "deploymentOptions"
+
+  field :cause, 10, type: Temporal.Api.Enums.V1.ActivityTaskFailedCause, enum: true
 end
 
 defmodule Temporal.Api.Workflowservice.V1.RespondActivityTaskFailedResponse do
@@ -897,6 +923,7 @@ defmodule Temporal.Api.Workflowservice.V1.RespondActivityTaskFailedByIdRequest d
     json_name: "lastHeartbeatDetails"
 
   field :resource_id, 8, type: :string, json_name: "resourceId"
+  field :cause, 9, type: Temporal.Api.Enums.V1.ActivityTaskFailedCause, enum: true
 end
 
 defmodule Temporal.Api.Workflowservice.V1.RespondActivityTaskFailedByIdResponse do
@@ -1582,6 +1609,7 @@ defmodule Temporal.Api.Workflowservice.V1.QueryWorkflowResponse do
 
   field :query_result, 1, type: Temporal.Api.Common.V1.Payloads, json_name: "queryResult"
   field :query_rejected, 2, type: Temporal.Api.Query.V1.QueryRejected, json_name: "queryRejected"
+  field :link, 3, type: Temporal.Api.Common.V1.Link
 end
 
 defmodule Temporal.Api.Workflowservice.V1.DescribeWorkflowExecutionRequest do
@@ -2492,6 +2520,10 @@ defmodule Temporal.Api.Workflowservice.V1.UpdateWorkflowExecutionResponse do
   field :outcome, 2, type: Temporal.Api.Update.V1.Outcome
   field :stage, 3, type: Temporal.Api.Enums.V1.UpdateWorkflowExecutionLifecycleStage, enum: true
   field :link, 4, type: Temporal.Api.Common.V1.Link
+
+  field :propagated_nexus_serialization_context, 5,
+    type: Temporal.Api.Nexus.V1.PropagatedSerializationContext,
+    json_name: "propagatedNexusSerializationContext"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.StartBatchOperationRequest do
@@ -2706,6 +2738,10 @@ defmodule Temporal.Api.Workflowservice.V1.PollWorkflowExecutionUpdateResponse do
   field :outcome, 1, type: Temporal.Api.Update.V1.Outcome
   field :stage, 2, type: Temporal.Api.Enums.V1.UpdateWorkflowExecutionLifecycleStage, enum: true
   field :update_ref, 3, type: Temporal.Api.Update.V1.UpdateRef, json_name: "updateRef"
+
+  field :propagated_nexus_serialization_context, 4,
+    type: Temporal.Api.Nexus.V1.PropagatedSerializationContext,
+    json_name: "propagatedNexusSerializationContext"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.PollNexusTaskQueueRequest do
@@ -2735,6 +2771,10 @@ defmodule Temporal.Api.Workflowservice.V1.PollNexusTaskQueueRequest do
     repeated: true,
     type: Temporal.Api.Worker.V1.WorkerHeartbeat,
     json_name: "workerHeartbeat"
+
+  field :poller_pool_info, 10,
+    type: Temporal.Api.Taskqueue.V1.PollerPoolInfo,
+    json_name: "pollerPoolInfo"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.PollNexusTaskQueueResponse do
@@ -2932,6 +2972,7 @@ defmodule Temporal.Api.Workflowservice.V1.UpdateActivityExecutionOptionsRequest 
   field :update_mask, 7, type: Google.Protobuf.FieldMask, json_name: "updateMask"
   field :restore_original, 8, type: :bool, json_name: "restoreOriginal"
   field :resource_id, 9, type: :string, json_name: "resourceId"
+  field :request_id, 10, type: :string, json_name: "requestId"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.UpdateActivityOptionsResponse do
@@ -3049,11 +3090,10 @@ defmodule Temporal.Api.Workflowservice.V1.UnpauseActivityExecutionRequest do
   field :activity_id, 3, type: :string, json_name: "activityId"
   field :run_id, 4, type: :string, json_name: "runId"
   field :identity, 5, type: :string
-  field :reset_attempts, 6, type: :bool, json_name: "resetAttempts"
-  field :reset_heartbeat, 7, type: :bool, json_name: "resetHeartbeat"
   field :reason, 8, type: :string
   field :jitter, 9, type: Google.Protobuf.Duration
   field :resource_id, 10, type: :string, json_name: "resourceId"
+  field :request_id, 11, type: :string, json_name: "requestId"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.UnpauseActivityResponse do
@@ -3113,6 +3153,8 @@ defmodule Temporal.Api.Workflowservice.V1.ResetActivityExecutionRequest do
   field :jitter, 7, type: Google.Protobuf.Duration
   field :restore_original_options, 8, type: :bool, json_name: "restoreOriginalOptions"
   field :resource_id, 9, type: :string, json_name: "resourceId"
+  field :request_id, 10, type: :string, json_name: "requestId"
+  field :reset_heartbeat, 11, type: :bool, json_name: "resetHeartbeat"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.ResetActivityResponse do
@@ -4035,6 +4077,22 @@ defmodule Temporal.Api.Workflowservice.V1.UpdateTaskQueueConfigRequest.RateLimit
   field :reason, 2, type: :string
 end
 
+defmodule Temporal.Api.Workflowservice.V1.UpdateTaskQueueConfigRequest.ConcurrencyLimitUpdate do
+  @moduledoc false
+
+  use Protobuf,
+    full_name:
+      "temporal.api.workflowservice.v1.UpdateTaskQueueConfigRequest.ConcurrencyLimitUpdate",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  field :concurrency_limit, 1,
+    type: Temporal.Api.Taskqueue.V1.ConcurrencyLimit,
+    json_name: "concurrencyLimit"
+
+  field :reason, 2, type: :string
+end
+
 defmodule Temporal.Api.Workflowservice.V1.UpdateTaskQueueConfigRequest.SetFairnessWeightOverridesEntry do
   @moduledoc false
 
@@ -4085,6 +4143,10 @@ defmodule Temporal.Api.Workflowservice.V1.UpdateTaskQueueConfigRequest do
     repeated: true,
     type: :string,
     json_name: "unsetFairnessWeightOverrides"
+
+  field :update_queue_concurrency_limit, 9,
+    type: Temporal.Api.Workflowservice.V1.UpdateTaskQueueConfigRequest.ConcurrencyLimitUpdate,
+    json_name: "updateQueueConcurrencyLimit"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.UpdateTaskQueueConfigResponse do
@@ -4315,6 +4377,12 @@ defmodule Temporal.Api.Workflowservice.V1.StartActivityExecutionRequest do
     json_name: "onConflictOptions"
 
   field :start_delay, 22, type: Google.Protobuf.Duration, json_name: "startDelay"
+
+  field :propagated_nexus_serialization_context, 23,
+    type: Temporal.Api.Nexus.V1.PropagatedSerializationContext,
+    json_name: "propagatedNexusSerializationContext"
+
+  field :request_eager_execution, 24, type: :bool, json_name: "requestEagerExecution"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.StartActivityExecutionResponse do
@@ -4328,6 +4396,10 @@ defmodule Temporal.Api.Workflowservice.V1.StartActivityExecutionResponse do
   field :run_id, 1, type: :string, json_name: "runId"
   field :started, 2, type: :bool
   field :link, 3, type: Temporal.Api.Common.V1.Link
+
+  field :eager_activity_task, 4,
+    type: Temporal.Api.Workflowservice.V1.PollActivityTaskQueueResponse,
+    json_name: "eagerActivityTask"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.DescribeActivityExecutionRequest do
@@ -4387,6 +4459,10 @@ defmodule Temporal.Api.Workflowservice.V1.PollActivityExecutionResponse do
 
   field :run_id, 1, type: :string, json_name: "runId"
   field :outcome, 2, type: Temporal.Api.Activity.V1.ActivityExecutionOutcome
+
+  field :propagated_nexus_serialization_context, 3,
+    type: Temporal.Api.Nexus.V1.PropagatedSerializationContext,
+    json_name: "propagatedNexusSerializationContext"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.ListActivityExecutionsRequest do
@@ -4469,6 +4545,10 @@ defmodule Temporal.Api.Workflowservice.V1.StartNexusOperationExecutionRequest do
     json_name: "idConflictPolicy",
     enum: true
 
+  field :on_conflict_options, 17,
+    type: Temporal.Api.Nexusoperation.V1.OnConflictOptions,
+    json_name: "onConflictOptions"
+
   field :search_attributes, 14,
     type: Temporal.Api.Common.V1.SearchAttributes,
     json_name: "searchAttributes"
@@ -4480,6 +4560,13 @@ defmodule Temporal.Api.Workflowservice.V1.StartNexusOperationExecutionRequest do
     map: true
 
   field :user_metadata, 16, type: Temporal.Api.Sdk.V1.UserMetadata, json_name: "userMetadata"
+
+  field :completion_callbacks, 18,
+    repeated: true,
+    type: Temporal.Api.Common.V1.Callback,
+    json_name: "completionCallbacks"
+
+  field :links, 19, repeated: true, type: Temporal.Api.Common.V1.Link
 end
 
 defmodule Temporal.Api.Workflowservice.V1.StartNexusOperationExecutionResponse do
@@ -4526,6 +4613,11 @@ defmodule Temporal.Api.Workflowservice.V1.DescribeNexusOperationExecutionRespons
   field :result, 4, type: Temporal.Api.Common.V1.Payload, oneof: 0
   field :failure, 5, type: Temporal.Api.Failure.V1.Failure, oneof: 0
   field :long_poll_token, 6, type: :bytes, json_name: "longPollToken"
+
+  field :completion_callbacks, 7,
+    repeated: true,
+    type: Temporal.Api.Nexusoperation.V1.CallbackInfo,
+    json_name: "completionCallbacks"
 end
 
 defmodule Temporal.Api.Workflowservice.V1.PollNexusOperationExecutionRequest do
@@ -4564,6 +4656,11 @@ defmodule Temporal.Api.Workflowservice.V1.PollNexusOperationExecutionResponse do
     enum: true
 
   field :operation_token, 3, type: :string, json_name: "operationToken"
+
+  field :propagated_nexus_serialization_context, 6,
+    type: Temporal.Api.Nexus.V1.PropagatedSerializationContext,
+    json_name: "propagatedNexusSerializationContext"
+
   field :result, 4, type: Temporal.Api.Common.V1.Payload, oneof: 0
   field :failure, 5, type: Temporal.Api.Failure.V1.Failure, oneof: 0
 end
@@ -4826,4 +4923,41 @@ defmodule Temporal.Api.Workflowservice.V1.DeleteNexusOperationExecutionResponse 
     full_name: "temporal.api.workflowservice.v1.DeleteNexusOperationExecutionResponse",
     protoc_gen_elixir_version: "0.17.0",
     syntax: :proto3
+end
+
+defmodule Temporal.Api.Workflowservice.V1.PollWorkflowExecutionTimeSkippingRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "temporal.api.workflowservice.v1.PollWorkflowExecutionTimeSkippingRequest",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  field :namespace, 1, type: :string
+
+  field :workflow_execution, 2,
+    type: Temporal.Api.Common.V1.WorkflowExecution,
+    json_name: "workflowExecution"
+
+  field :fast_forward_id, 3, type: :string, json_name: "fastForwardId"
+end
+
+defmodule Temporal.Api.Workflowservice.V1.PollWorkflowExecutionTimeSkippingResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "temporal.api.workflowservice.v1.PollWorkflowExecutionTimeSkippingResponse",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  field :fast_forward_polling_result, 1,
+    type: Temporal.Api.Enums.V1.FastForwardPollingResult,
+    json_name: "fastForwardPollingResult",
+    enum: true
+
+  field :failed_reason, 2, type: :string, json_name: "failedReason"
+
+  field :fast_forward_info, 3,
+    type: Temporal.Api.Common.V1.TimeSkippingFastForwardInfo,
+    json_name: "fastForwardInfo"
 end

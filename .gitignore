@@ -8,3 +8,5 @@
 apps/temporal_testing/.temporal/
 /.direnv/
 /.env
+# ExUnit :tmp_dir output
+/apps/*/tmp/

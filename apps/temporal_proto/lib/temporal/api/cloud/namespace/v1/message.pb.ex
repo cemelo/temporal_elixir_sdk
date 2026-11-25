@@ -29,6 +29,22 @@ defmodule Temporal.Api.Cloud.Namespace.V1.Capacity.Request.State do
   field :STATE_CAPACITY_REQUEST_FAILED, 3
 end
 
+defmodule Temporal.Api.Cloud.Namespace.V1.EncryptionValidationSpec.EncryptionValidationMode do
+  @moduledoc false
+
+  use Protobuf,
+    enum: true,
+    full_name:
+      "temporal.api.cloud.namespace.v1.EncryptionValidationSpec.EncryptionValidationMode",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  field :ENCRYPTION_VALIDATION_MODE_UNSPECIFIED, 0
+  field :ENCRYPTION_VALIDATION_MODE_DISABLED, 1
+  field :ENCRYPTION_VALIDATION_MODE_WARN, 2
+  field :ENCRYPTION_VALIDATION_MODE_DENY, 3
+end
+
 defmodule Temporal.Api.Cloud.Namespace.V1.NamespaceSpec.SearchAttributeType do
   @moduledoc false
 
@@ -329,6 +345,24 @@ defmodule Temporal.Api.Cloud.Namespace.V1.FairnessSpec do
   field :task_queue_fairness_enabled, 1, type: :bool, json_name: "taskQueueFairnessEnabled"
 end
 
+defmodule Temporal.Api.Cloud.Namespace.V1.EncryptionValidationSpec do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "temporal.api.cloud.namespace.v1.EncryptionValidationSpec",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  field :mode, 1,
+    type: Temporal.Api.Cloud.Namespace.V1.EncryptionValidationSpec.EncryptionValidationMode,
+    enum: true
+
+  field :metadata_key, 2, type: :string, json_name: "metadataKey"
+  field :metadata_values, 3, repeated: true, type: :string, json_name: "metadataValues"
+  field :inspect_header, 4, type: :bool, json_name: "inspectHeader"
+  field :inspect_failure, 5, type: :bool, json_name: "inspectFailure"
+end
+
 defmodule Temporal.Api.Cloud.Namespace.V1.NamespaceSpec.CustomSearchAttributesEntry do
   @moduledoc false
 
@@ -409,6 +443,12 @@ defmodule Temporal.Api.Cloud.Namespace.V1.NamespaceSpec do
 
   field :replicas, 13, repeated: true, type: Temporal.Api.Cloud.Namespace.V1.ReplicaSpec
   field :fairness, 14, type: Temporal.Api.Cloud.Namespace.V1.FairnessSpec
+
+  field :encryption_validation, 15,
+    type: Temporal.Api.Cloud.Namespace.V1.EncryptionValidationSpec,
+    json_name: "encryptionValidation"
+
+  field :description, 16, type: :string
 end
 
 defmodule Temporal.Api.Cloud.Namespace.V1.Endpoints do
@@ -543,6 +583,68 @@ defmodule Temporal.Api.Cloud.Namespace.V1.Namespace do
   field :project_id, 17, type: :string, json_name: "projectId"
 end
 
+defmodule Temporal.Api.Cloud.Namespace.V1.CallerRateLimit do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "temporal.api.cloud.namespace.v1.CallerRateLimit",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  field :id, 1, type: :string
+  field :resource_version, 2, type: :string, json_name: "resourceVersion"
+  field :spec, 3, type: Temporal.Api.Cloud.Namespace.V1.CallerRateLimitSpec
+  field :state, 4, type: Temporal.Api.Cloud.Resource.V1.ResourceState, enum: true
+  field :async_operation_id, 5, type: :string, json_name: "asyncOperationId"
+  field :created_time, 6, type: Google.Protobuf.Timestamp, json_name: "createdTime"
+  field :last_modified_time, 7, type: Google.Protobuf.Timestamp, json_name: "lastModifiedTime"
+  field :namespace, 8, type: :string
+end
+
+defmodule Temporal.Api.Cloud.Namespace.V1.CallerRateLimitSpec do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "temporal.api.cloud.namespace.v1.CallerRateLimitSpec",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  oneof :rule, 0
+
+  field :namespace_default, 1,
+    type: Temporal.Api.Cloud.Namespace.V1.NamespaceDefaultCallerRateLimit,
+    json_name: "namespaceDefault",
+    oneof: 0
+
+  field :namespace_limit, 2,
+    type: Temporal.Api.Cloud.Namespace.V1.NamespaceCallerRateLimit,
+    json_name: "namespaceLimit",
+    oneof: 0
+end
+
+defmodule Temporal.Api.Cloud.Namespace.V1.NamespaceCallerRateLimit do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "temporal.api.cloud.namespace.v1.NamespaceCallerRateLimit",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  field :namespace_id, 1, type: :string, json_name: "namespaceId"
+  field :rps, 2, type: :double
+end
+
+defmodule Temporal.Api.Cloud.Namespace.V1.NamespaceDefaultCallerRateLimit do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "temporal.api.cloud.namespace.v1.NamespaceDefaultCallerRateLimit",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  field :rps, 1, type: :double
+end
+
 defmodule Temporal.Api.Cloud.Namespace.V1.NamespaceRegionStatus do
   @moduledoc false
 
@@ -554,6 +656,19 @@ defmodule Temporal.Api.Cloud.Namespace.V1.NamespaceRegionStatus do
   field :state_deprecated, 1, type: :string, json_name: "stateDeprecated", deprecated: true
   field :state, 3, type: Temporal.Api.Cloud.Namespace.V1.NamespaceRegionStatus.State, enum: true
   field :async_operation_id, 2, type: :string, json_name: "asyncOperationId"
+end
+
+defmodule Temporal.Api.Cloud.Namespace.V1.ExportSinkSpec.SinkFilter do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "temporal.api.cloud.namespace.v1.ExportSinkSpec.SinkFilter",
+    protoc_gen_elixir_version: "0.17.0",
+    syntax: :proto3
+
+  field :disable_standalone_activity_export, 1,
+    type: :bool,
+    json_name: "disableStandaloneActivityExport"
 end
 
 defmodule Temporal.Api.Cloud.Namespace.V1.ExportSinkSpec do
@@ -569,6 +684,7 @@ defmodule Temporal.Api.Cloud.Namespace.V1.ExportSinkSpec do
   field :s3, 3, type: Temporal.Api.Cloud.Sink.V1.S3Spec
   field :gcs, 4, type: Temporal.Api.Cloud.Sink.V1.GCSSpec
   field :azure_blob, 5, type: Temporal.Api.Cloud.Sink.V1.AzureBlobSpec, json_name: "azureBlob"
+  field :filter, 6, type: Temporal.Api.Cloud.Namespace.V1.ExportSinkSpec.SinkFilter
 end
 
 defmodule Temporal.Api.Cloud.Namespace.V1.ExportSink do

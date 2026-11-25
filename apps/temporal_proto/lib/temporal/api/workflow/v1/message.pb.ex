@@ -111,6 +111,14 @@ defmodule Temporal.Api.Workflow.V1.WorkflowExecutionExtendedInfo do
   field :pause_info, 8,
     type: Temporal.Api.Workflow.V1.WorkflowExecutionPauseInfo,
     json_name: "pauseInfo"
+
+  field :time_skipping_info, 9,
+    type: Temporal.Api.Common.V1.TimeSkippingInfo,
+    json_name: "timeSkippingInfo"
+
+  field :propagated_nexus_serialization_context, 10,
+    type: Temporal.Api.Nexus.V1.PropagatedSerializationContext,
+    json_name: "propagatedNexusSerializationContext"
 end
 
 defmodule Temporal.Api.Workflow.V1.WorkflowExecutionVersioningInfo do
@@ -506,6 +514,7 @@ defmodule Temporal.Api.Workflow.V1.CallbackInfo do
     json_name: "nextAttemptScheduleTime"
 
   field :blocked_reason, 9, type: :string, json_name: "blockedReason"
+  field :request_id, 10, type: :string, json_name: "requestId"
 end
 
 defmodule Temporal.Api.Workflow.V1.PendingNexusOperationInfo do

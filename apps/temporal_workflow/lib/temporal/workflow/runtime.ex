@@ -16,6 +16,7 @@ defmodule Temporal.Workflow.Runtime do
   }
 
   alias Temporal.Workflow.History.Index
+  alias Temporal.Workflow.SystemNexus
   alias Temporal.Api.Query.V1.WorkflowQueryResult
 
   @process_key {__MODULE__, :state}
@@ -134,7 +135,7 @@ defmodule Temporal.Workflow.Runtime do
 
         unless Keyword.get(options, :query_only, false) do
           warn_unfinished_handlers("completed")
-          append_command(Command.complete(codec, result))
+          append_command(Command.complete(outcome_codec(codec, index), result))
         end
 
         {:completed, result}
@@ -175,7 +176,7 @@ defmodule Temporal.Workflow.Runtime do
           resolve_pending_local_activities(:terminal)
           validate_replay!()
           warn_unfinished_handlers("failed")
-          append_command(Command.fail(codec, error, []))
+          append_command(Command.fail(outcome_codec(codec, index), error, []))
           :failed
 
         :error, %CancelledError{details: details} ->
@@ -1450,6 +1451,60 @@ defmodule Temporal.Workflow.Runtime do
 
     {[input], options} = outbound(:start_nexus_operation, %{args: [input], options: options})
 
+    schedule_nexus(endpoint, service, operation, input, options)
+  end
+
+  @doc """
+  Signals a Workflow, starting it first if it is not running, from inside a Workflow.
+
+  The server performs both as one operation, so there is no window in which the Workflow exists
+  without the Signal. The call blocks until the server has done it and returns an external handle
+  to the Workflow, pinned to the run that received the Signal.
+
+  `options` takes `:id` (required) and `:task_queue`, which defaults to the caller's, plus
+  `:id_reuse_policy`, `:id_conflict_policy`, `:execution_timeout`, `:run_timeout`,
+  `:task_timeout`, `:retry_policy`, `:cron_schedule`, `:memo`, `:search_attributes`, `:priority`,
+  `:versioning_override`, `:start_delay`, `:user_metadata` and `:headers`. The Workflow is always
+  started in the caller's Namespace.
+
+  Implemented as a Nexus operation on the server's built-in endpoint — see
+  `Temporal.Workflow.SystemNexus` — and experimental upstream. Temporal Server 1.32 serves it only
+  with the `history.enableSignalWithStartFromWorkflow` dynamic config turned on; without it the
+  server rejects the Workflow Task completion, and the task is retried until the config changes.
+  Nexus outbound interceptors do not see it.
+  """
+  def signal_with_start(workflow, workflow_args, signal, signal_args, options) do
+    ensure_mutable!()
+    state = state_struct!()
+
+    request =
+      SystemNexus.signal_with_start_request(
+        state.codec,
+        %{namespace: state.context.namespace, task_queue: state.task_queue},
+        temporal_name(workflow, :workflow),
+        workflow_args,
+        signal,
+        signal_args,
+        options
+      )
+
+    response =
+      SystemNexus.endpoint()
+      |> schedule_nexus(
+        SystemNexus.workflow_service(),
+        "SignalWithStartWorkflowExecution",
+        SystemNexus.envelope(request),
+        []
+      )
+      |> await()
+      |> SystemNexus.open(
+        Temporal.Api.Workflowservice.V1.SignalWithStartWorkflowExecutionResponse
+      )
+
+    external_handle(request.workflow_id, response.run_id)
+  end
+
+  defp schedule_nexus(endpoint, service, operation, input, options) do
     id = next_id(:nexus, "nexus")
     identity = {:nexus, id, endpoint, service, operation}
 
@@ -1667,10 +1722,10 @@ defmodule Temporal.Workflow.Runtime do
       %{state: :completed, completed: attrs} ->
         cond do
           Map.has_key?(attrs, :result) and attrs.result ->
-            Codec.decode_one(codec, attrs.result)
+            decode_nexus_result(codec, attrs.result)
 
           Map.has_key?(attrs, :payload) and attrs.payload ->
-            Codec.decode_one(codec, attrs.payload)
+            decode_nexus_result(codec, attrs.payload)
 
           true ->
             nil
@@ -1699,6 +1754,20 @@ defmodule Temporal.Workflow.Runtime do
       _ -> block(signature)
     end
   end
+
+  # A system operation answers with the RPC's response message in an envelope, which the caller
+  # opens itself; it is not a user value and never went through the codec chain.
+  defp decode_nexus_result(codec, payload) do
+    if SystemNexus.system_payload?(payload) or binary_protobuf_response?(payload),
+      do: payload,
+      else: Codec.decode_one(codec, payload)
+  end
+
+  defp binary_protobuf_response?(%{metadata: %{"encoding" => "binary/protobuf"} = metadata}) do
+    String.starts_with?(Map.get(metadata, "messageType", ""), "temporal.api.workflowservice.v1.")
+  end
+
+  defp binary_protobuf_response?(_payload), do: false
 
   def await_all(futures), do: Enum.map(futures, &await/1)
 
@@ -1988,6 +2057,16 @@ defmodule Temporal.Workflow.Runtime do
   def cancel_workflow(details \\ []) do
     ensure_mutable!()
     throw({:temporal_cancel_workflow, details})
+  end
+
+  # A Workflow or Update a Nexus handler started writes its outcome for the Nexus caller.
+  defp outcome_codec(codec, index) do
+    {_event, start} = index.start
+    Codec.for_outcome(codec, Map.get(start, :propagated_nexus_serialization_context))
+  end
+
+  defp update_outcome_codec(codec, update) do
+    Codec.for_outcome(codec, Map.get(update.request, :propagated_nexus_serialization_context))
   end
 
   def fail_workflow(error) do
@@ -2376,7 +2455,14 @@ defmodule Temporal.Workflow.Runtime do
         execute_update_handler(update, entry.handler, args, true)
 
       {:error, error, stacktrace} ->
-        emit_protocol_message(UpdateProtocol.rejection(update, error, state.codec, stacktrace))
+        emit_protocol_message(
+          UpdateProtocol.rejection(
+            update,
+            error,
+            update_outcome_codec(state.codec, update),
+            stacktrace
+          )
+        )
     end
   end
 
@@ -2446,7 +2532,13 @@ defmodule Temporal.Workflow.Runtime do
     end
 
     if emit_completion? and outcome != :blocked do
-      emit_protocol_message(UpdateProtocol.completion(update, outcome, state_struct!().codec))
+      emit_protocol_message(
+        UpdateProtocol.completion(
+          update,
+          outcome,
+          update_outcome_codec(state_struct!().codec, update)
+        )
+      )
     end
   end
 
@@ -2634,7 +2726,8 @@ defmodule Temporal.Workflow.Runtime do
       parent_execution: start.parent_workflow_execution,
       worker_deployment_version:
         case Map.get(start, :versioning_override) do
-          %{pinned_version: version} when not is_nil(version) -> version
+          %{override: {:pinned, %{version: version}}} when not is_nil(version) -> version
+          %{pinned_version: version} when version not in [nil, ""] -> version
           _other -> Map.get(start, :worker_deployment_version) || Map.get(start, :build_id)
         end,
       replaying?: task.previous_started_event_id > 0

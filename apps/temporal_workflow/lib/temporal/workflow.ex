@@ -79,6 +79,9 @@ defmodule Temporal.Workflow do
   defdelegate cancel_external(handle, options \\ []), to: Runtime
   defdelegate start_nexus(endpoint, service, operation, input, options \\ []), to: Runtime
 
+  defdelegate signal_with_start(workflow, workflow_args, signal, signal_args, options),
+    to: Runtime
+
   defdelegate await(future), to: Runtime
   defdelegate await_all(futures), to: Runtime
   defdelegate await_any(futures), to: Runtime

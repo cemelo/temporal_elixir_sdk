@@ -8,12 +8,16 @@ defmodule Temporal.Testing.Downloader do
 
   ## Versions are pinned
 
+  A third pin, `:cli_preview`, names a prerelease CLI whose embedded server is newer than the
+  stable one. Only the live tests for features no stable server implements yet use it; override
+  it with `TEMPORAL_CLI_PREVIEW_VERSION`.
+
   Both default to a version constant checked into this repository rather than to whatever the
   download service currently considers newest. A suite that runs on every commit must not change
   what it is testing against because an unrelated release happened. Override per artifact with
   `TEMPORAL_CLI_VERSION` and `TEMPORAL_TEST_SERVER_VERSION`.
 
-  Versions are `v`-prefixed — `v1.8.1`, not `1.8.1`, which the download service rejects. The
+  Versions are `v`-prefixed — `v1.10.1`, not `1.10.1`, which the download service rejects. The
   unpinned aliases `default` and `latest` are still accepted and are the only values subject to
   cache expiry, since a pinned version is immutable and re-downloading it is pure waste.
 
@@ -30,8 +34,11 @@ defmodule Temporal.Testing.Downloader do
   module does not pretend otherwise.
   """
 
-  @cli_version "v1.8.1"
-  @test_server_version "v1.37.0"
+  @cli_version "v1.10.1"
+  @test_server_version "v1.41.1"
+  # A prerelease CLI embedding a server newer than the stable one, for the few live tests that
+  # cover features no stable server implements yet. Pinned for the same reason the others are.
+  @cli_preview_version "v1.9.4-time-skipping"
 
   @unpinned_ttl_seconds 7 * 24 * 60 * 60
   @unpinned ["default", "latest"]
@@ -39,13 +46,26 @@ defmodule Temporal.Testing.Downloader do
   @lock_stale_ms 300_000
 
   @type kind :: :cli | :test_server
+  @type version_kind :: kind() | :cli_preview
 
   @doc "The version used when a caller does not specify one."
-  @spec default_version(kind()) :: String.t()
+  @spec default_version(version_kind()) :: String.t()
   def default_version(:cli), do: System.get_env("TEMPORAL_CLI_VERSION") || @cli_version
+
+  def default_version(:cli_preview),
+    do: System.get_env("TEMPORAL_CLI_PREVIEW_VERSION") || @cli_preview_version
 
   def default_version(:test_server),
     do: System.get_env("TEMPORAL_TEST_SERVER_VERSION") || @test_server_version
+
+  @doc """
+  The Docker image `create_sandbox/1` runs when a caller does not name one.
+
+  It is the pinned CLI version's image rather than `latest`, for the same reason the downloaded
+  binaries are pinned: the sandbox suite and the local suite should test the same server.
+  """
+  @spec default_docker_image() :: String.t()
+  def default_docker_image, do: "temporalio/temporal:" <> String.trim_leading(@cli_version, "v")
 
   @doc """
   Whether the executables the integration suite needs can be obtained.

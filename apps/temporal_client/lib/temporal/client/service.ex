@@ -49,6 +49,8 @@ defmodule Temporal.Client.Service do
 
   defp dispatch(stub, %{connection: connection, rpc: rpc, request: request, options: options}) do
     Code.ensure_loaded!(stub)
+    # Names the resource the call acts on, so a proxy can route it without reading the body.
+    options = Temporal.Client.ResourceHeader.put(options, rpc, request)
 
     cond do
       function_exported?(stub, rpc, 3) ->

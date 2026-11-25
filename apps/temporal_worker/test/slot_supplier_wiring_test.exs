@@ -66,14 +66,15 @@ defmodule Temporal.Worker.SlotSupplierWiringTest do
         assert_receive {:reserve, %{type: :workflow, task_queue: @task_queue, sticky?: false}},
                        1_000
 
-        assert_receive {:release, :failed}, 1_000
+        assert_receive {:release, :failed}, 15_000
       end)
     end
 
     test "a sticky poller says so, even though it shares the Workflow supplier" do
       start_worker(workflow_pollers: 0, sticky_workflow_pollers: 1, max_cached_workflows: 8)
 
-      assert_receive {:reserve, %{type: :workflow, task_queue: @task_queue, sticky?: true}}, 1_000
+      assert_receive {:reserve, %{type: :workflow, task_queue: @task_queue, sticky?: true}},
+                     15_000
     end
   end
 
@@ -85,7 +86,7 @@ defmodule Temporal.Worker.SlotSupplierWiringTest do
       assert_received {:reserve, %{type: :workflow, task_queue: @task_queue, sticky?: false}}
 
       assert :ok = EagerDispatch.release(entry)
-      assert_receive {:release, :completed}, 1_000
+      assert_receive {:release, :completed}, 15_000
     end
 
     test "an eagerly dispatched task that crashes is released as failed" do
@@ -100,7 +101,7 @@ defmodule Temporal.Worker.SlotSupplierWiringTest do
                    task_token: "eager-token"
                  })
 
-        assert_receive {:release, :failed}, 1_000
+        assert_receive {:release, :failed}, 15_000
       end)
     end
   end

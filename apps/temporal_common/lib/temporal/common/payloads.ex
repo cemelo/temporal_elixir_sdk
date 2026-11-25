@@ -6,13 +6,19 @@ defmodule Temporal.Common.Payloads do
   here documents which contract it implements:
 
     * `memo/2` runs the data converter and the payload codec chain — Memo is user data;
-    * `header/2` runs neither, using `Temporal.Common.DataConverter.Header` instead — Header is
-      infrastructure metadata that a peer or a codec-less reader must be able to read; and
+    * `header/2` runs neither by default, using `Temporal.Common.DataConverter.Header` instead —
+      Header is infrastructure metadata that a peer or a codec-less reader must be able to read
+      (a Worker can opt in to the codec chain with `:codec_headers`); and
     * `Temporal.Common.SearchAttributes` is always JSON and never the codec — the server indexes it.
 
   Getting one of these wrong is silent rather than loud, which is why they live together with the
   reasoning attached.
   """
+
+  defmodule CodecEncoded do
+    @moduledoc false
+    defstruct [:value]
+  end
 
   alias Temporal.Common.{ConversionContext, DataConverter}
   alias Temporal.Api.Common.V1.{Header, Memo, Payloads}
@@ -81,7 +87,14 @@ defmodule Temporal.Common.Payloads do
   end
 
   @doc """
-  Builds a `Header`, applying neither the payload codec chain nor the configured data converter.
+  Builds a `Header`, by default applying neither the payload codec chain nor the configured data
+  converter.
+
+  A context carrying `codec_headers: true` — set by a Worker's `:codec_headers` option — opts in
+  to the codec chain, for deployments that must not leave header values in clear text in Event
+  History. Every Worker reading those histories then needs a compatible chain, and
+  `decode_header/2` under the same option reverses it. Headers supplied through client APIs are
+  never encoded, so a codec used this way must pass through payloads it did not encode.
 
   Header carries trace context (`_tracer-data`) and interceptor metadata that infrastructure must
   be able to read without codec keys — encoding it would break OpenTelemetry propagation. The
@@ -102,16 +115,96 @@ defmodule Temporal.Common.Payloads do
   implementations and three of them ran the codec, which is exactly the divergence this prevents.
   Do not add a seventh.
 
-  Accepts the same argument as `memo/2` for call-site symmetry. The context argument is kept for
-  that symmetry and for future serialization-context needs; it selects nothing today.
+  Accepts the same argument as `memo/2` for call-site symmetry. The context selects only whether
+  the codec chain runs, as described above, and supplies its serialization context.
   """
   @spec header(nil | Header.t() | map() | keyword(), ConversionContext.t()) :: nil | Header.t()
   def header(values, context \\ DataConverter.default())
   def header(nil, _context), do: nil
   def header(%Header{} = header, _context), do: header
 
-  def header(values, _context) do
-    %Header{fields: DataConverter.encode_map(@header_converter, Map.new(values))}
+  def header(values, context) do
+    values = Map.new(values)
+
+    marked =
+      for {key, %__MODULE__.CodecEncoded{}} <- values, into: MapSet.new(), do: to_string(key)
+
+    fields =
+      values
+      |> Map.new(fn
+        {key, %__MODULE__.CodecEncoded{value: value}} -> {key, value}
+        entry -> entry
+      end)
+      |> then(&DataConverter.encode_map(@header_converter, &1))
+
+    all? = ConversionContext.codec_headers?(context)
+
+    %Header{
+      fields:
+        Map.new(fields, fn {key, payload} ->
+          if all? or MapSet.member?(marked, key),
+            do: {key, encode_field!(context, key, payload)},
+            else: {key, payload}
+        end)
+    }
+  end
+
+  @doc """
+  Marks one header value to be encoded with the payload codecs, whatever the context says.
+
+  For an interceptor that owns a header and wants it protected — tracing context, say — without
+  opting every other header in. The receiving Worker needs `codec_headers: true` to read it.
+  """
+  @spec codec_encoded(term()) :: struct()
+  def codec_encoded(value), do: %__MODULE__.CodecEncoded{value: value}
+
+  # A header field is one payload, so a codec that splits or merges payloads cannot be applied
+  # to it; say so rather than silently dropping part of the value.
+  defp encode_field!(context, key, payload) do
+    case ConversionContext.codec(context, :encode, [payload]) do
+      {:ok, [encoded]} ->
+        encoded
+
+      {:ok, other} ->
+        raise ArgumentError,
+              "a payload codec must return exactly one payload for header #{inspect(key)}, " <>
+                "got #{length(other)}"
+
+      {:error, reason} ->
+        raise ArgumentError,
+              "payload codec failed to encode header #{inspect(key)}: #{inspect(reason)}"
+    end
+  end
+
+  @doc """
+  Runs the codec chain's decode over a `Header`'s fields, returning a `Header`.
+
+  A no-op unless the context opted in with `codec_headers: true`. Never raises: a field the chain
+  cannot decode is left as it arrived, because clients do not encode the headers they supply and a
+  Worker that turned the option on still has to read them.
+  """
+  @spec codec_decode_header(nil | Header.t() | %{fields: map()}, ConversionContext.t()) ::
+          nil | Header.t() | %{fields: map()}
+  def codec_decode_header(%{fields: fields} = header, context) when is_map(fields) do
+    if ConversionContext.codec_headers?(context) do
+      %{
+        header
+        | fields: Map.new(fields, fn {key, payload} -> {key, decode_field(context, payload)} end)
+      }
+    else
+      header
+    end
+  end
+
+  def codec_decode_header(header, _context), do: header
+
+  defp decode_field(context, payload) do
+    case ConversionContext.codec(context, :decode, [payload]) do
+      {:ok, [decoded]} -> decoded
+      _undecodable -> payload
+    end
+  rescue
+    _error -> payload
   end
 
   @doc """
@@ -133,7 +226,9 @@ defmodule Temporal.Common.Payloads do
   def decode_header(header, context \\ DataConverter.default())
   def decode_header(nil, _context), do: %{}
 
-  def decode_header(%{fields: fields}, _context) when is_map(fields) do
+  def decode_header(%{fields: fields} = header, context) when is_map(fields) do
+    %{fields: fields} = codec_decode_header(header, context)
+
     Map.new(fields, fn {key, payload} ->
       value =
         case @header_converter.from_payload(payload) do

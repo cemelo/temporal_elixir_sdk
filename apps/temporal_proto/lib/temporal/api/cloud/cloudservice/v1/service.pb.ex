@@ -180,6 +180,12 @@ defmodule Temporal.Api.Cloud.Cloudservice.V1.CloudService.Service do
   )
 
   rpc(
+    :MoveNexusEndpointToProject,
+    Temporal.Api.Cloud.Cloudservice.V1.MoveNexusEndpointToProjectRequest,
+    Temporal.Api.Cloud.Cloudservice.V1.MoveNexusEndpointToProjectResponse
+  )
+
+  rpc(
     :GetUserGroups,
     Temporal.Api.Cloud.Cloudservice.V1.GetUserGroupsRequest,
     Temporal.Api.Cloud.Cloudservice.V1.GetUserGroupsResponse
@@ -321,6 +327,36 @@ defmodule Temporal.Api.Cloud.Cloudservice.V1.CloudService.Service do
     :ValidateNamespaceExportSink,
     Temporal.Api.Cloud.Cloudservice.V1.ValidateNamespaceExportSinkRequest,
     Temporal.Api.Cloud.Cloudservice.V1.ValidateNamespaceExportSinkResponse
+  )
+
+  rpc(
+    :CreateCallerRateLimit,
+    Temporal.Api.Cloud.Cloudservice.V1.CreateCallerRateLimitRequest,
+    Temporal.Api.Cloud.Cloudservice.V1.CreateCallerRateLimitResponse
+  )
+
+  rpc(
+    :GetCallerRateLimit,
+    Temporal.Api.Cloud.Cloudservice.V1.GetCallerRateLimitRequest,
+    Temporal.Api.Cloud.Cloudservice.V1.GetCallerRateLimitResponse
+  )
+
+  rpc(
+    :GetCallerRateLimits,
+    Temporal.Api.Cloud.Cloudservice.V1.GetCallerRateLimitsRequest,
+    Temporal.Api.Cloud.Cloudservice.V1.GetCallerRateLimitsResponse
+  )
+
+  rpc(
+    :UpdateCallerRateLimit,
+    Temporal.Api.Cloud.Cloudservice.V1.UpdateCallerRateLimitRequest,
+    Temporal.Api.Cloud.Cloudservice.V1.UpdateCallerRateLimitResponse
+  )
+
+  rpc(
+    :DeleteCallerRateLimit,
+    Temporal.Api.Cloud.Cloudservice.V1.DeleteCallerRateLimitRequest,
+    Temporal.Api.Cloud.Cloudservice.V1.DeleteCallerRateLimitResponse
   )
 
   rpc(
@@ -483,6 +519,12 @@ defmodule Temporal.Api.Cloud.Cloudservice.V1.CloudService.Service do
     :UpdateProject,
     Temporal.Api.Cloud.Cloudservice.V1.UpdateProjectRequest,
     Temporal.Api.Cloud.Cloudservice.V1.UpdateProjectResponse
+  )
+
+  rpc(
+    :MoveNamespaceToProject,
+    Temporal.Api.Cloud.Cloudservice.V1.MoveNamespaceToProjectRequest,
+    Temporal.Api.Cloud.Cloudservice.V1.MoveNamespaceToProjectResponse
   )
 
   rpc(

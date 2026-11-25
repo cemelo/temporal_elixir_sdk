@@ -71,6 +71,47 @@ defmodule Temporal.Common.SerializationContext do
   end
 
   @doc """
+  The context for the outcome of something a Nexus operation handler started.
+
+  When a handler backs an operation with a Workflow, an Update or a standalone Activity, that
+  execution's result is ultimately read by the Nexus caller, who knows the operation and nothing
+  about the execution. The handler therefore records the operation's identity on the execution,
+  the server hands it back to whoever writes or reads the outcome, and both sides use this
+  context — the operation's, not the execution's — for the result and failure.
+
+  `propagated` is the server's `PropagatedSerializationContext`, or `nil`, in which case this
+  returns `nil` and the ordinary context applies.
+  """
+  @spec from_propagated_nexus(String.t() | nil, nil | map()) :: nil | t()
+  def from_propagated_nexus(_namespace, nil), do: nil
+
+  def from_propagated_nexus(namespace, %{
+        endpoint: endpoint,
+        service: service,
+        operation: operation
+      }) do
+    %__MODULE__{
+      namespace: namespace,
+      nexus_endpoint: endpoint,
+      nexus_service: service,
+      nexus_operation: operation
+    }
+  end
+
+  @doc "Builds the `PropagatedSerializationContext` a handler attaches to what it starts."
+  @spec to_propagated_nexus(String.t() | nil, String.t() | nil, String.t() | nil) ::
+          nil | Temporal.Api.Nexus.V1.PropagatedSerializationContext.t()
+  def to_propagated_nexus(endpoint, service, operation) do
+    if Enum.all?([service, operation], &(is_binary(&1) and &1 != "")) do
+      %Temporal.Api.Nexus.V1.PropagatedSerializationContext{
+        endpoint: endpoint || "",
+        service: service,
+        operation: operation
+      }
+    end
+  end
+
+  @doc """
   Layers `fields` over `base`, ignoring keys whose value is `nil`.
 
   A `nil` never clears an existing value. Call sites routinely pass fields that may be absent —

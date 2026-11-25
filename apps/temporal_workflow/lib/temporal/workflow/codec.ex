@@ -19,12 +19,14 @@ defmodule Temporal.Workflow.Codec do
   described in more detail, not different ones.
   """
 
-  alias Temporal.Common.{DataConverter, PayloadCodec, SerializationContext}
+  alias Temporal.Common.{DataConverter, ExternalStorage, PayloadCodec, SerializationContext}
   alias Temporal.Api.Common.V1.{Payload, Payloads}
 
   defstruct data_converter: Temporal.Common.DataConverter.ErlangTerm,
             payload_codecs: [],
             encode_common_attributes: false,
+            codec_headers: false,
+            external_storage: nil,
             serialization_context: %SerializationContext{}
 
   @type t :: %__MODULE__{}
@@ -34,6 +36,8 @@ defmodule Temporal.Workflow.Codec do
       data_converter: resolve_converter(Keyword.get(options, :data_converter)),
       payload_codecs: Keyword.get(options, :payload_codecs, []),
       encode_common_attributes: Keyword.get(options, :encode_common_attributes, false),
+      codec_headers: Keyword.get(options, :codec_headers, false) == true,
+      external_storage: Keyword.get(options, :external_storage),
       serialization_context:
         SerializationContext.new(
           namespace: Keyword.get(options, :namespace),
@@ -48,6 +52,10 @@ defmodule Temporal.Workflow.Codec do
   defp resolve_converter(nil), do: Temporal.Common.DataConverter.ErlangTerm
   defp resolve_converter(converter), do: DataConverter.resolve(converter)
 
+  # Encoding deliberately does not store payloads externally, although decoding retrieves them.
+  # Workflow code re-runs on every replay and re-encodes every command it emitted before; storing
+  # here would upload the same payloads again each time. The Worker stores the payloads of the
+  # commands it actually sends instead, once, when it completes the Workflow Task.
   def encode(codec, values) do
     payloads = DataConverter.encode(codec.data_converter, values).payloads
 
@@ -117,9 +125,26 @@ defmodule Temporal.Workflow.Codec do
         nexus_operation: operation
       )
 
+  @doc """
+  The codec for this Workflow's own result and failure, or an Update's.
+
+  Normally the Workflow's codec. When a Nexus operation handler started the Workflow or sent the
+  Update, the outcome is written under the operation's identity instead, because the Nexus caller
+  is who reads it; see `Temporal.Common.SerializationContext.from_propagated_nexus/2`.
+  """
+  @spec for_outcome(t(), nil | map()) :: t()
+  def for_outcome(%__MODULE__{serialization_context: base} = codec, propagated) do
+    case SerializationContext.from_propagated_nexus(base.namespace, propagated) do
+      nil -> codec
+      context -> %{codec | serialization_context: context}
+    end
+  end
+
   def decode(_codec, nil), do: []
 
   def decode(codec, %Payloads{payloads: payloads}) do
+    payloads = ExternalStorage.retrieve(codec.external_storage, payloads)
+
     {:ok, payloads} =
       PayloadCodec.decode(codec.payload_codecs, payloads, codec.serialization_context)
 

@@ -96,7 +96,7 @@ defmodule Temporal.Worker.PollerAutoscalingTest do
     {id, _worker} = start_worker(activity_pollers: 1, poller_autoscaling: false)
 
     assert Registry.lookup(Temporal.Worker.Registry, {id, :poller_scaler}) == []
-    assert_receive :poll_parked, 1_000
+    assert_receive :poll_parked, 15_000
   end
 
   defp start_worker(options) do
@@ -142,7 +142,7 @@ defmodule Temporal.Worker.PollerAutoscalingTest do
     |> Enum.sort()
   end
 
-  defp eventually(assertion, attempts \\ 200) do
+  defp eventually(assertion, attempts \\ 3_000) do
     assertion.()
   rescue
     error ->

@@ -93,6 +93,11 @@ defmodule Temporal.Worker.Executor.Nexus do
       {:ok, module} ->
         context = nexus_context(request, envelope, connection, options)
 
+        # From here on `connection` converts this operation's own payloads, so it names the
+        # operation. The client handed to the handler above does not: what a handler starts
+        # with it is not a Nexus payload.
+        connection = operation_connection(connection, envelope, request)
+
         input = decode_nexus_input(connection, request)
 
         {outcome, links} =
@@ -466,10 +471,42 @@ defmodule Temporal.Worker.Executor.Nexus do
     end
   end
 
+  # A caller encodes a Nexus operation's input under the operation's endpoint, service and name,
+  # so a codec can pick a key per endpoint. The handler has to name the same three to read it,
+  # and to write a result the caller can read.
+  defp operation_connection(connection, envelope, request) do
+    Temporal.Client.Connection.with_serialization_context(connection,
+      nexus_endpoint: presence(Map.get(envelope, :endpoint)),
+      nexus_service: presence(Map.get(request, :service)),
+      nexus_operation: presence(Map.get(request, :operation))
+    )
+  end
+
+  defp presence(value) when value in [nil, ""], do: nil
+  defp presence(value), do: value
+
   defp decode_nexus_input(connection, request) do
     case Map.get(request, :payload) do
-      nil -> nil
-      payload -> Temporal.Client.Connection.decode_one(connection, payload)
+      nil ->
+        nil
+
+      payload ->
+        # The server addresses some operations itself, with one of its own messages as the input
+        # — a completion notification, for one. Those are opened here, not by the data converter.
+        if Temporal.Nexus.Completion.system_payload?(payload) do
+          case Temporal.Nexus.Completion.decode(payload, connection) do
+            {:ok, completion} ->
+              completion
+
+            {:error, message_type} ->
+              raise Temporal.Failure.NexusHandlerError,
+                type: "INTERNAL",
+                retry_behavior: :retryable,
+                message: "unsupported system Nexus request type: #{inspect(message_type)}"
+          end
+        else
+          Temporal.Client.Connection.decode_one(connection, payload)
+        end
     end
   end
 end

@@ -6,10 +6,21 @@ defmodule Temporal.Worker.Executor.Activity do
   alias Temporal.Client.Connection
   alias Temporal.Common.Metrics, as: CommonMetrics
   alias Temporal.Common.{FailureConverter, Telemetry}
-  alias Temporal.Worker.{Metrics, RPC}
+  alias Temporal.Worker.{Metrics, PayloadGuard, RPC}
   alias Temporal.Api.Workflowservice.V1, as: WS
 
   def execute(task, options) do
+    # Lets a command pushed by the server reach whichever process is running this task.
+    Temporal.Worker.Commands.track_activity(task.task_token)
+
+    try do
+      do_execute(task, options)
+    after
+      Temporal.Worker.Commands.untrack_activity(task.task_token)
+    end
+  end
+
+  defp do_execute(task, options) do
     connection = Keyword.fetch!(options, :connection)
     type = task.activity_type.name
     tags = metric_tags(task, connection, options)
@@ -61,7 +72,7 @@ defmodule Temporal.Worker.Executor.Activity do
   defp run(module, task, connection, options) do
     case Executor.execute(module, task, connection, options) do
       {:ok, result} ->
-        {complete(task, result, connection, options), :ok, nil}
+        complete_or_fail(task, result, connection, options)
 
       {:async, _task_token} ->
         {:ok, :async, nil}
@@ -75,10 +86,39 @@ defmodule Temporal.Worker.Executor.Activity do
     end
   end
 
+  # Encoding the result can store it externally, and that can fail. The Activity is then failed
+  # retryably rather than crashing the task process: a retry gets another chance at the upload,
+  # where a crash would leave the task to time out with nothing reported.
+  defp complete_or_fail(task, result, connection, options) do
+    encoded = Connection.encode(outcome_scoped(connection, task, options), [result])
+
+    case PayloadGuard.check_limits(encoded, options) do
+      :ok ->
+        {complete(task, encoded, connection, options), :ok, nil}
+
+      {:error, too_large} ->
+        # Retryable on purpose: the next attempt may produce a smaller result, and a result the
+        # server would reject must not be reported as a success the Workflow never sees.
+        {fail(task, too_large, [], connection, options,
+           cause: :ACTIVITY_TASK_FAILED_CAUSE_PAYLOADS_TOO_LARGE
+         ), :failed, CommonMetrics.failure_reason(too_large)}
+    end
+  rescue
+    error ->
+      if PayloadGuard.storage_error?(error) do
+        {fail(task, error, __STACKTRACE__, connection, options,
+           cause: :ACTIVITY_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE
+         ), :failed, CommonMetrics.failure_reason(error)}
+      else
+        reraise error, __STACKTRACE__
+      end
+  end
+
   defp complete(task, result, connection, options) do
     request = %WS.RespondActivityTaskCompletedRequest{
       task_token: task.task_token,
-      result: Connection.encode(scoped(connection, task, options), [result]),
+      resource_id: Temporal.Common.ResourceId.for_activity_task(task),
+      result: result,
       identity: connection.identity,
       namespace: namespace(connection, options),
       deployment_options: DeploymentOptions.to_proto(Keyword.get(options, :deployment_options))
@@ -90,6 +130,7 @@ defmodule Temporal.Worker.Executor.Activity do
   defp cancel(task, details, connection, options) do
     request = %WS.RespondActivityTaskCanceledRequest{
       task_token: task.task_token,
+      resource_id: Temporal.Common.ResourceId.for_activity_task(task),
       details: Connection.encode(scoped(connection, task, options), List.wrap(details)),
       identity: connection.identity,
       namespace: namespace(connection, options),
@@ -108,10 +149,13 @@ defmodule Temporal.Worker.Executor.Activity do
     fail(task, error, [], connection, options)
   end
 
-  defp fail(task, reason, stacktrace, connection, options) do
+  defp fail(task, reason, stacktrace, connection, options, extra \\ []) do
     request = %WS.RespondActivityTaskFailedRequest{
       task_token: task.task_token,
-      failure: FailureConverter.to_failure(reason, stacktrace, scoped(connection, task, options)),
+      resource_id: Temporal.Common.ResourceId.for_activity_task(task),
+      cause: Keyword.get(extra, :cause, :ACTIVITY_TASK_FAILED_CAUSE_UNSPECIFIED),
+      failure:
+        FailureConverter.to_failure(reason, stacktrace, outcome_scoped(connection, task, options)),
       identity: connection.identity,
       namespace: namespace(connection, options),
       last_heartbeat_details: task.heartbeat_details,
@@ -143,6 +187,14 @@ defmodule Temporal.Worker.Executor.Activity do
       activity_type: task.activity_type.name,
       workflow_type: task.workflow_type && task.workflow_type.name
     }
+  end
+
+  # A standalone Activity a Nexus handler started writes its result and failure for the Nexus
+  # caller, under the operation's identity the server hands back on the task.
+  defp outcome_scoped(connection, task, options) do
+    connection
+    |> scoped(task, options)
+    |> Connection.for_nexus_outcome(Map.get(task, :propagated_nexus_serialization_context))
   end
 
   defp scoped(connection, task, options) do

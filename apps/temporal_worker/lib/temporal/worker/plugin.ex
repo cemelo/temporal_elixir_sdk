@@ -39,7 +39,12 @@ defmodule Temporal.Worker.Plugin do
   """
   @callback on_shutdown(state :: term(), worker :: pid()) :: :ok
 
-  @optional_callbacks worker_options: 2, interceptors: 1, on_start: 2, on_shutdown: 2
+  @doc """
+  The plugin's version, reported next to its name in Worker heartbeats.
+  """
+  @callback version() :: String.t()
+
+  @optional_callbacks worker_options: 2, interceptors: 1, on_start: 2, on_shutdown: 2, version: 0
 
   @doc false
   @spec apply(keyword()) :: {:ok, keyword()} | {:error, term()}

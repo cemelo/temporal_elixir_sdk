@@ -165,19 +165,31 @@ defmodule Temporal.Common.RetryTest do
   describe "backoff" do
     test "grows and is capped by max_interval" do
       {fun, _attempts} = flaky(4, 14)
-      started = System.monotonic_time(:millisecond)
+      test = self()
 
+      # The waits the policy asked for are recorded rather than timed, so a busy machine cannot
+      # make this test pass or fail.
       Retry.run(
-        fast(initial_interval_ms: 10, max_interval_ms: 20, max_attempts: 6),
+        fast(
+          initial_interval_ms: 10,
+          max_interval_ms: 20,
+          max_attempts: 6,
+          sleep: fn interval -> send(test, {:slept, interval}) end
+        ),
         :describe_workflow,
         %{},
         fun
       )
 
-      elapsed = System.monotonic_time(:millisecond) - started
+      waits =
+        for _ <- 1..4 do
+          assert_received {:slept, interval}
+          interval
+        end
 
-      assert elapsed >= 60
-      assert elapsed < 400
+      # Doubles from the initial interval, then holds at the cap instead of reaching 40 and 80.
+      assert waits == [10, 20, 20, 20]
+      refute_received {:slept, _interval}
     end
   end
 

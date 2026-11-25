@@ -21,12 +21,14 @@ defmodule Temporal.Client.Nexus do
 
   ## Server support
 
-  Standalone Nexus Operations are experimental and **not implemented by any released Temporal
-  server** as of server 1.31.2 / CLI 1.8.1 — the RPCs are declared in the protobuf API ahead of
-  the implementation. Against such a server every call here returns
-  `%GRPC.RPCError{status: 12}` ("unknown method"). Once a server ships them they also need
-  `nexusoperation.enableStandalone=true` in its dynamic config; the ephemeral test server takes
-  that as:
+  Standalone Nexus Operations are a pre-release feature of Temporal Server 1.32 and later. An
+  older server declares the RPCs without implementing them, so every call here returns
+  `%GRPC.RPCError{status: 12}` ("unknown method").
+
+  The server leaves the feature off by default; enable it with
+  `nexusoperation.enableStandalone=true` in its dynamic config. The dev server in Temporal CLI
+  1.10 and later, which `TestWorkflowEnvironment.create_local/1` starts, turns it on itself. For an
+  older CLI pass it explicitly:
 
       TestWorkflowEnvironment.create_local(
         extra_args: ["--dynamic-config-value", "nexusoperation.enableStandalone=true"]
@@ -74,6 +76,12 @@ defmodule Temporal.Client.Nexus do
       idempotent.
     * `:headers` — Nexus protocol headers, `string => string`.
     * `:search_attributes`, `:user_metadata`, `:request_id`, `:namespace`
+    * `:completion_callbacks` — a list of Nexus operations for the server to invoke, in this
+      Namespace, when this operation completes. Each is
+      `[service: ..., operation: ..., task_queue: ..., source_context: term]`; the handler receives
+      a `Temporal.Nexus.Completion` carrying the result and the `:source_context` value, which is
+      optional and can be anything the data converter encodes. A built
+      `Temporal.Api.Common.V1.Callback` is passed through. Experimental upstream.
 
   Routed through the `:start_nexus_operation` interception stage, so an interceptor sees the
   endpoint, service, operation, and input before any of them is converted.
@@ -127,7 +135,11 @@ defmodule Temporal.Client.Nexus do
         policy!(@id_conflict_policies, Keyword.get(options, :id_conflict_policy, :fail)),
       search_attributes: SearchAttributes.to_proto(Keyword.get(options, :search_attributes)),
       nexus_header: Temporal.Common.NexusHeader.normalize(Keyword.get(options, :headers)),
-      user_metadata: UserMetadata.to_proto(Keyword.get(options, :user_metadata))
+      user_metadata: UserMetadata.to_proto(Keyword.get(options, :user_metadata)),
+      completion_callbacks:
+        options
+        |> Keyword.get(:completion_callbacks, [])
+        |> Enum.map(&completion_callback(&1, connection))
     }
 
     with {:ok, response} <-
@@ -140,6 +152,40 @@ defmodule Temporal.Client.Nexus do
          operation: operation
        )}
     end
+  end
+
+  # `connection` carries the source operation's serialization context, which is what the source
+  # context value belongs to.
+  defp completion_callback(%Temporal.Api.Common.V1.Callback{} = callback, _connection),
+    do: callback
+
+  defp completion_callback(fields, connection) when is_list(fields) or is_map(fields) do
+    fields = Map.new(fields)
+
+    for key <- [:service, :operation, :task_queue] do
+      unless is_binary(Map.get(fields, key)) and Map.get(fields, key) != "" do
+        raise ArgumentError,
+              "a completion callback needs :service, :operation and :task_queue, got: " <>
+                inspect(fields)
+      end
+    end
+
+    source_context =
+      case Map.fetch(fields, :source_context) do
+        {:ok, value} -> Connection.encode_one(connection, value)
+        :error -> nil
+      end
+
+    %Temporal.Api.Common.V1.Callback{
+      variant:
+        {:nexus_handler,
+         %Temporal.Api.Common.V1.Callback.NexusHandler{
+           task_queue_name: fields.task_queue,
+           service: fields.service,
+           operation: fields.operation,
+           source_context: source_context
+         }}
+    }
   end
 
   @doc """

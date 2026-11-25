@@ -193,6 +193,7 @@ defmodule Temporal.Activity.Heartbeat do
   def record_now(context, details) do
     request = %RecordActivityTaskHeartbeatRequest{
       task_token: context.task.task_token,
+      resource_id: Temporal.Common.ResourceId.for_activity_task(context.task),
       details: Connection.encode(context.connection, details),
       identity: context.identity,
       namespace: context.namespace

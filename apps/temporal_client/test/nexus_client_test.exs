@@ -39,10 +39,9 @@ defmodule Temporal.Client.NexusClientTest do
       case input.rpc do
         :poll_nexus_operation_execution ->
           {:ok,
-           %{
+           %Temporal.Api.Workflowservice.V1.PollNexusOperationExecutionResponse{
              run_id: "run-1",
-             result: Connection.encode_one(input.connection, :charged),
-             failure: nil
+             outcome: {:result, Connection.encode_one(input.connection, :charged)}
            }}
 
         :start_nexus_operation_execution ->
@@ -220,6 +219,33 @@ defmodule Temporal.Client.NexusClientTest do
       assert request.wait_stage == :NEXUS_OPERATION_WAIT_STAGE_STARTED
     end
 
+    test "wait_stage: :started reports a started operation that has no outcome yet" do
+      defmodule StartedTerminal do
+        @moduledoc false
+        @behaviour Temporal.Common.Interceptor
+
+        @impl true
+        def operations, do: [:client_rpc]
+
+        @impl true
+        def intercept(:client_rpc, _input, _next, owner) do
+          send(owner, :polled)
+
+          {:ok,
+           %Temporal.Api.Workflowservice.V1.PollNexusOperationExecutionResponse{
+             run_id: "run-1",
+             wait_stage: :NEXUS_OPERATION_WAIT_STAGE_STARTED
+           }}
+        end
+      end
+
+      handle = NexusOperationHandle.new(connection([{StartedTerminal, self()}]), "charge-1")
+
+      assert {:ok, :started} = NexusOperationHandle.result(handle, wait_stage: :started)
+      assert_received :polled
+      refute_received :polled
+    end
+
     test "an unknown wait stage is named" do
       assert_raise ArgumentError, ~r/:wait_stage must be one of/, fn ->
         NexusOperationHandle.result(handle(), wait_stage: :someday)
@@ -244,10 +270,9 @@ defmodule Temporal.Client.NexusClientTest do
         @impl true
         def intercept(:client_rpc, _input, _next, _config) do
           {:ok,
-           %{
+           %Temporal.Api.Workflowservice.V1.PollNexusOperationExecutionResponse{
              run_id: "run-1",
-             result: nil,
-             failure: %Temporal.Api.Failure.V1.Failure{message: "card declined"}
+             outcome: {:failure, %Temporal.Api.Failure.V1.Failure{message: "card declined"}}
            }}
         end
       end
@@ -283,14 +308,15 @@ defmodule Temporal.Client.NexusClientTest do
 
           if Process.get(:polled_once) do
             {:ok,
-             %{
+             %Temporal.Api.Workflowservice.V1.PollNexusOperationExecutionResponse{
                run_id: "run-1",
-               result: Connection.encode_one(input.connection, :charged),
-               failure: nil
+               outcome: {:result, Connection.encode_one(input.connection, :charged)}
              }}
           else
             Process.put(:polled_once, true)
-            {:ok, %{run_id: "run-1", result: nil, failure: nil}}
+
+            {:ok,
+             %Temporal.Api.Workflowservice.V1.PollNexusOperationExecutionResponse{run_id: "run-1"}}
           end
         end
       end
@@ -313,7 +339,9 @@ defmodule Temporal.Client.NexusClientTest do
 
         @impl true
         def intercept(:client_rpc, _input, _next, _config),
-          do: {:ok, %{run_id: "run-1", result: nil, failure: nil}}
+          do:
+            {:ok,
+             %Temporal.Api.Workflowservice.V1.PollNexusOperationExecutionResponse{run_id: "run-1"}}
       end
 
       handle = NexusOperationHandle.new(connection([{NeverTerminal, nil}]), "charge-1")

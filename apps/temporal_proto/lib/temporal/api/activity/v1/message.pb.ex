@@ -10,6 +10,11 @@ defmodule Temporal.Api.Activity.V1.ActivityExecutionOutcome do
 
   field :result, 1, type: Temporal.Api.Common.V1.Payloads, oneof: 0
   field :failure, 2, type: Temporal.Api.Failure.V1.Failure, oneof: 0
+
+  field :retry_state, 3,
+    type: Temporal.Api.Enums.V1.RetryState,
+    json_name: "retryState",
+    enum: true
 end
 
 defmodule Temporal.Api.Activity.V1.ActivityOptions do
@@ -122,6 +127,24 @@ defmodule Temporal.Api.Activity.V1.ActivityExecutionInfo do
   field :sdk_version, 36, type: :string, json_name: "sdkVersion"
   field :start_delay, 37, type: Google.Protobuf.Duration, json_name: "startDelay"
   field :execution_time, 38, type: Google.Protobuf.Timestamp, json_name: "executionTime"
+
+  field :propagated_nexus_serialization_context, 39,
+    type: Temporal.Api.Nexus.V1.PropagatedSerializationContext,
+    json_name: "propagatedNexusSerializationContext"
+
+  field :eager_execution_accepted, 40, type: :bool, json_name: "eagerExecutionAccepted"
+
+  field :started_by_principal, 41,
+    type: Temporal.Api.Common.V1.ResolvedPrincipal,
+    json_name: "startedByPrincipal"
+
+  field :closed_by_principal, 42,
+    type: Temporal.Api.Common.V1.ResolvedPrincipal,
+    json_name: "closedByPrincipal"
+
+  field :last_worker_principal, 43,
+    type: Temporal.Api.Common.V1.ResolvedPrincipal,
+    json_name: "lastWorkerPrincipal"
 end
 
 defmodule Temporal.Api.Activity.V1.ActivityExecutionListInfo do

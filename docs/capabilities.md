@@ -10,7 +10,7 @@ Replay correctness is checked against histories this SDK did **not** produce:
 * **Parent Erlang/Elixir SDK histories** — Activities, timers, cancellation of pending operations,
   retries, failed Workflow Tasks, and await-timeout patterns.
   [replayer tests](../apps/temporal_worker/test/replayer_test.exs)
-* **TypeScript SDK histories** (`@temporalio/*` 1.21.1) — Activities, command ordering across
+* **TypeScript SDK histories** (`@temporalio/*` 1.27.0) — Activities, command ordering across
   Workflow Tasks, durable timers, server-retried Activities, Signals with Query handlers, and
   structured JSON payloads, plus bidirectional payload interoperability including byte-level
   re-encoding. The generator is checked in.
@@ -88,8 +88,13 @@ sending the flag, and drops the flag when no Worker can serve — so the server 
 this VM will not run. `eager: true` on an Activity sets `request_eager_execution` on the schedule
 command, and the Worker runs the Activity Tasks the server returns inline against Activity slots.
 
+A standalone Activity started with `request_eager_execution: true` is handled the same way: an
+Activity slot is reserved first, and the task the server returns inline runs on that Worker.
+[tests](../apps/temporal_worker/test/eager_activity_dispatch_test.exs)
+
 **Limits.** Eager Activity dispatch additionally requires the server-side
-`system.enableActivityEagerExecution` dynamic config, which Temporal defaults to **off**.
+`system.enableActivityEagerExecution` dynamic config. Temporal Server 1.32 and later default it to
+**on**; older servers default it to off.
 `signal_with_start` and `start_update_with_start` reject the option, because neither RPC returns an
 eager Workflow Task.
 
@@ -131,14 +136,120 @@ dependency cannot run the other way.
 * **Nexus Endpoints** — `Temporal.Nexus.Endpoint` administers Endpoints with a `:worker` or
   `:external` target, optimistic updates, and lazy pagination.
   [tests](../apps/temporal_nexus/test/endpoint_test.exs)
+* **Workflows starting Workflows** — `Temporal.Workflow.signal_with_start/5` signals another
+  Workflow, starting it first if needed, as one server-side operation through the system Nexus
+  endpoint. Server 1.32 needs `history.enableSignalWithStartFromWorkflow`.
+  `:versioning_override` on a client start or `start_child/3` takes `:auto_upgrade`,
+  `{:pinned, ...}` or `{:one_time, ...}`.
+  [live test](../apps/temporal_test/test/ls19_workflow_signal_with_start_test.exs)
+* **Nexus operations backed by an Update** — `operation "name", update: ...` in
+  `Temporal.Nexus.Service` sends a Workflow Update and completes when it does. Operation tokens
+  cover Workflow runs, standalone Activities and Updates in the cross-SDK format.
+  [tests](../apps/temporal_nexus/test/workflow_update_operation_test.exs)
+* **Nexus completion callbacks** — `:completion_callbacks` on a standalone Nexus operation names
+  a Nexus operation for the server to invoke on completion; the handler receives a
+  `Temporal.Nexus.Completion`.
+  [tests](../apps/temporal_worker/test/nexus_completion_callback_test.exs)
+* **Nexus payload identity** — callers and handlers both convert a Nexus operation's payloads
+  under its endpoint, service and operation name, so a codec can choose a key per endpoint. A
+  Workflow or Update a handler starts records that identity, and its outcome is written and read
+  under it wherever the server propagates it back.
+  [tests](../apps/temporal_worker/test/nexus_outcome_context_test.exs)
+* **Time skipping** — `:time_skipping_config` takes keyword options
+  (`Temporal.Client.TimeSkipping`), with `WorkflowHandle.poll_time_skipping/3` and
+  `ScheduleHandle.set_time_skipping/3`.
+* **Namespace lifecycle** — `Temporal.Client.Operator.soft_delete_namespace/3`,
+  `restore_namespace/3` and `describe_namespace_restore/3`. No published dev-server build
+  implements these RPCs yet, so the live test confirms only that the call reaches the server's
+  dispatcher under the right method name, and will run the full delete-and-restore once one does.
+  [live test](../apps/temporal_test/test/ls22_plan_coverage_test.exs)
 * **Cloud Operations** — service-specific clients (`Temporal.Cloud.Namespaces`, `.Users`,
   `.ServiceAccounts`, `.ApiKeys`, `.NexusEndpoints`, `.Account`, `.ConnectivityRules`,
-  `.CustomRoles`) with lazy pagination and `Temporal.Cloud.Service.await/3` for the `AsyncOperation`
+  `.CustomRoles`, `.Projects`, `.CallerRateLimits`) with lazy pagination and `Temporal.Cloud.Service.await/3` for the `AsyncOperation`
   most mutations return. A test checks every declaration against the generated stub.
   [tests](../apps/temporal_cloud/test/service_test.exs)
 
-A caller starts a Nexus operation from Workflow code with `Temporal.Workflow.start_nexus/5`. A
-standalone client for Nexus operations is a known gap — see below.
+A caller starts a Nexus operation from Workflow code with `Temporal.Workflow.start_nexus/5`, or
+without a Workflow through `Temporal.Client.Nexus`. The standalone client needs Temporal Server
+1.32 or later with `nexusoperation.enableStandalone=true`.
+[tests](../apps/temporal_test/test/ls15_nexus_client_test.exs)
+
+## Large payloads
+
+* **External storage.** `Temporal.Common.ExternalStorage`, set as `:external_storage` on a
+  connection, stores payloads at or above a size threshold (256 KiB by default) through a driver
+  and leaves a reference in Event History. Storing runs after the payload codecs and retrieving
+  before them, and references use the `json/protobuf` `ExternalStorageReference` format the other
+  SDKs write. A Workflow's command payloads are stored once, when the Worker completes the task,
+  not each time replay re-encodes them. A storage failure fails the Workflow Task with
+  `EXTERNAL_STORAGE_FAILURE`, or the Activity retryably. Experimental upstream.
+  [tests](../apps/temporal_common/test/external_storage_test.exs) ·
+  [live test](../apps/temporal_test/test/ls17_external_storage_test.exs)
+* **Size limits.** A Worker reads its Namespace's payload limits and fails a task whose completion
+  would exceed them with a `PAYLOADS_TOO_LARGE` cause instead of sending it.
+  [tests](../apps/temporal_worker/test/payload_guard_test.exs)
+
+* **Paginated completions.** Where the Namespace allows it, a Workflow Task completion too large
+  for one gRPC message is sent as several pages and merged by the server, with the whole set
+  resent if the server loses its buffer. A completion over the Namespace's recombined limit fails
+  the task with `REQUEST_TOO_LARGE` instead of being sent.
+  [tests](../apps/temporal_worker/test/completion_pages_test.exs) ·
+  [live test](../apps/temporal_test/test/ls20_gated_features_test.exs)
+
+**Limits.** The bundled drivers are local (`Driver.FileSystem`, `Driver.Memory`); there is no S3
+or GCS driver, so shared storage means writing a `Temporal.Common.ExternalStorage.Driver`. Headers
+and Search Attributes are never stored externally. There is no driver concurrency limit and no
+payload cache.
+
+## Worker and server coordination
+
+* **Namespace probe.** A Worker calls `DescribeNamespace` once and publishes the capabilities and
+  limits as `Temporal.Worker.NamespaceInfo`.
+* **Heartbeats and shutdown.** `RecordWorkerHeartbeat` on an interval when the Namespace accepts
+  them, and one `ShutdownWorker` call when the Worker stops.
+  [tests](../apps/temporal_worker/test/heartbeat_test.exs) ·
+  [live test](../apps/temporal_test/test/ls18_worker_protocol_test.exs)
+* **Poller autoscaling.** Opt-in with `poller_autoscaling: true`, and automatic for a Worker with
+  unconfigured pollers when the Namespace advertises `poller_autoscaling_auto_enroll`. Every poll
+  reports the pool's target size.
+* **Worker commands.** Where the Namespace sends them, the Worker polls a control queue and acts
+  on what arrives, so the server can cancel a running Activity that never heartbeats.
+  [tests](../apps/temporal_worker/test/commands_test.exs) ·
+  [live test](../apps/temporal_test/test/ls20_gated_features_test.exs)
+* **Resource ids.** Task completions, failures and heartbeats carry `workflow:<id>` or
+  `activity:<id>`, and Worker heartbeats `worker:<grouping key>`. Every RPC also sends the
+  `temporal-resource-id` header the API defines, so a proxy can route a call without reading its
+  body. [tests](../apps/temporal_client/test/resource_header_test.exs)
+* **Encoded headers.** `codec_headers: true` runs the payload codecs over headers a Workflow emits
+  and decodes headers arriving at a Workflow or Activity.
+  [live test](../apps/temporal_test/test/ls16_codec_headers_test.exs)
+
+**Limits.** Heartbeats report host CPU and memory usage only when the `:os_mon` application is
+running, and zero otherwise. Headers supplied through client APIs are not codec-encoded, with one
+exception: the OpenTelemetry interceptor encodes its own trace header when
+`encode_client_headers: true` is configured.
+
+**Server flags.** Temporal Server 1.32 keeps several of these off by default; each has a dynamic
+config key. The live suite turns them on to test against them.
+
+| Feature | Dynamic config |
+| --- | --- |
+| Paginated Workflow Task completions | `history.enableWorkflowTaskCompletionPagination` |
+| Worker commands | `frontend.WorkerCommandsEnabled` and `system.enableCancelActivityWorkerCommand` |
+| Poller autoscaling by default | `frontend.pollerAutoscalingAutoEnroll` |
+| Update-backed Nexus operations | `history.enableUpdateCallbacks` |
+| `signal_with_start` from a Workflow | `history.enableSignalWithStartFromWorkflow` |
+| Server-side time skipping | `frontend.WorkflowTimeSkippingEnabled` |
+
+Three things no stable server implements yet: returning a standalone Activity's first task inline
+with its start, delivering Nexus completion callbacks (Server 1.32 accepts them and does nothing),
+and keeping the propagated Nexus identity on a handler-started Workflow. The suite covers them
+anyway, against a second pinned server: `Temporal.Testing.Downloader.default_version(:cli_preview)`
+names a prerelease CLI (`v1.9.4-time-skipping`) whose embedded server implements all three, and
+[`PreviewServerTest`](../apps/temporal_test/test/ls20_gated_features_test.exs) runs them with
+unconditional assertions. Override the build with `TEMPORAL_CLI_PREVIEW_VERSION`. That server needs
+two more keys, which the test sets: `nexusoperation.enabledCallbackKinds=["nexusHandler"]` and
+`activity.enableCallbacks=true`.
 
 ## Connection transport
 
@@ -248,10 +359,10 @@ Present in the TypeScript SDK, absent here:
 | --- | --- |
 | Workflow | `inWorkflowContext` |
 | Observability | Custom metric meter (`metricMeter`); a bundled OTLP metrics exporter (see [Metrics](#metrics)) |
-| Observability | local-Activity, Nexus and Workflow-outcome metrics, plus `workflow_task_replay_latency`, `activity_task_received`, `corrupted_signals`, and the resource-slot gauges |
-| Client | gRPC `HealthService`, `Connection.lazy/1`, a `GetSystemInfo` capability probe, scoped `with_deadline`/`with_metadata`, and `client-name`/`client-version` metadata |
-| Payloads | external storage for large payloads |
+| Observability | `corrupted_signals` and the resource-slot gauges |
+| Payloads | S3 and GCS external storage drivers; typed transfer converters (`TypeInfo`) |
 | Worker | per-Workflow `failureExceptionTypes` (the Worker-wide list exists; TS also keys it per Workflow type) |
+| Worker | preserving Workflow Task boundaries during replay |
 
 > This table was substantially wrong before the fourth review pass — it listed a dozen shipped
 > features as missing, which is a worse failure than listing missing ones as shipped, because it

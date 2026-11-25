@@ -1,6 +1,6 @@
 defmodule Temporal.Nexus.Service do
   @moduledoc """
-  Declares a Nexus service whose operations are backed by Workflows.
+  Declares a Nexus service whose operations are backed by Workflows or Workflow Updates.
 
       defmodule MyService do
         use Temporal.Nexus.Service, service: "my-service"
@@ -19,10 +19,15 @@ defmodule Temporal.Nexus.Service do
   `USE_EXISTING` conflict handling so a retried Nexus request attaches to the existing execution
   instead of starting a second one, and a random id would defeat that.
 
-  Operations that are not Workflow-backed can still implement `Temporal.Nexus` directly.
+  An operation declared with `update:` instead of `workflow:` sends an Update to a running
+  Workflow and completes when the Update does; see `Temporal.Nexus.WorkflowUpdateOperation`.
+
+      operation "approve", update: "approve", workflow_id: &"order-\#{&1.order_id}"
+
+  Operations that are neither can still implement `Temporal.Nexus` directly.
   """
 
-  alias Temporal.Nexus.WorkflowRunOperation
+  alias Temporal.Nexus.{OperationToken, WorkflowRunOperation, WorkflowUpdateOperation}
 
   defmacro __using__(options \\ []) do
     quote bind_quoted: [options: options] do
@@ -69,8 +74,14 @@ defmodule Temporal.Nexus.Service do
       end
 
       @impl Temporal.Nexus
-      def cancel(_operation, token, context) do
-        Temporal.Nexus.Service.cancel_operation(token, context)
+      def cancel(operation, token, context) do
+        definition =
+          case __temporal_nexus_operation__(operation) do
+            {:ok, definition} -> definition
+            :error -> nil
+          end
+
+        Temporal.Nexus.Service.cancel_operation(token, context, definition)
       end
 
       defoverridable execute: 3, cancel: 3
@@ -81,7 +92,9 @@ defmodule Temporal.Nexus.Service do
   def start_operation(definition, input, context) do
     case context do
       %{client: %{} = client} ->
-        WorkflowRunOperation.start(definition, input, context, client: client)
+        if Map.has_key?(definition, :update),
+          do: WorkflowUpdateOperation.start(definition, input, context, client: client),
+          else: WorkflowRunOperation.start(definition, input, context, client: client)
 
       _context ->
         {:error, :no_client_in_nexus_context}
@@ -89,10 +102,42 @@ defmodule Temporal.Nexus.Service do
   end
 
   @doc false
-  def cancel_operation(token, context) do
-    case context do
-      %{client: %{} = client} -> WorkflowRunOperation.cancel(token, client: client)
-      _context -> {:error, :no_client_in_nexus_context}
+  # What the token names decides how it is cancelled; the operation name only supplies the
+  # definition an Update-backed operation may have attached a cancel function to.
+  def cancel_operation(token, context, definition \\ nil) do
+    case {context, OperationToken.decode(token)} do
+      {_context, {:ok, %OperationToken{type: :workflow_update} = decoded}} ->
+        WorkflowUpdateOperation.cancel(decoded, definition, context)
+
+      {%{client: %{} = client}, {:ok, %OperationToken{type: :activity} = decoded}} ->
+        cancel_activity(client, decoded)
+
+      {_context, {:error, _invalid}} ->
+        {:error,
+         %Temporal.Failure.NexusHandlerError{
+           type: "BAD_REQUEST",
+           message: "invalid Nexus operation token"
+         }}
+
+      {%{client: %{} = client}, {:ok, _workflow_run}} ->
+        WorkflowRunOperation.cancel(token, client: client)
+
+      {_context, _token} ->
+        {:error, :no_client_in_nexus_context}
+    end
+  end
+
+  defp cancel_activity(client, %OperationToken{} = token) do
+    handle =
+      Temporal.Client.ActivityHandle.new(client.connection, token.activity_id, token.run_id || "")
+
+    case Temporal.Client.ActivityHandle.cancel(
+           handle,
+           "Nexus Operation cancellation requested",
+           namespace: token.namespace
+         ) do
+      {:ok, _response} -> :ok
+      other -> other
     end
   end
 end

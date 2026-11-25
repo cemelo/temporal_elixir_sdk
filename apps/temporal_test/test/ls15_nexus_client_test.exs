@@ -2,9 +2,9 @@ defmodule Temporal.Test.LS15NexusClientTest do
   @moduledoc """
   LS-15: the client-side Nexus operation API against a live server.
 
-  Standalone Nexus Operations are declared in the protobuf API ahead of the server implementation;
-  no released server implements them (checked against CLI 1.8.1 / server 1.31.2). This probes once
-  and branches, printing which branch it took:
+  Standalone Nexus Operations are a pre-release feature from server 1.32 (CLI 1.9.1 and later);
+  server 1.31.2 (CLI 1.8.1) declared the RPCs without implementing them. This probes once and
+  branches, printing which branch it took, so the suite still runs against an older server:
 
     * unsupported — asserts `UNIMPLEMENTED` rather than `INVALID_ARGUMENT`, covering the RPC names
       and request encoding up to the server's method dispatcher.
@@ -42,8 +42,8 @@ defmodule Temporal.Test.LS15NexusClientTest do
       if supported? do
         "\nLS-15: server implements Standalone Nexus Operations -- running the lifecycle."
       else
-        "\nLS-15: server does not implement Standalone Nexus Operations (no released server " <>
-          "does) -- asserting the RPCs reach its dispatcher instead."
+        "\nLS-15: server does not implement Standalone Nexus Operations (needs server 1.32 or " <>
+          "later) -- asserting the RPCs reach its dispatcher instead."
       end
     )
 
@@ -127,7 +127,7 @@ defmodule Temporal.Test.LS15NexusClientTest do
              )
 
     assert {:ok, description} = NexusOperationHandle.describe(handle)
-    assert description.info.operation_id == id
+    assert description.operation_id == id
 
     assert {:ok, _} = NexusOperationHandle.cancel(handle, "ls15 cancel")
     assert {:ok, _} = NexusOperationHandle.terminate(handle, "ls15 terminate")

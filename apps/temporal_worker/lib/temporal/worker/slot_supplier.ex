@@ -92,6 +92,12 @@ defmodule Temporal.Worker.SlotSupplier do
 
   def status(server), do: GenServer.call(server, :status)
 
+  @doc """
+  How many tasks have run on this supplier's slots since it started, and how many of them failed.
+  """
+  @spec totals(GenServer.server()) :: %{processed: non_neg_integer(), failed: non_neg_integer()}
+  def totals(server), do: GenServer.call(server, :totals)
+
   @impl true
   def init(options) do
     {policy, policy_options} = policy(options)
@@ -104,6 +110,9 @@ defmodule Temporal.Worker.SlotSupplier do
        policy_state: policy_state,
        waiting: :queue.new(),
        holders: %{},
+       # Tasks that actually ran, as opposed to slots a poller reserved and gave back empty.
+       processed: 0,
+       failed: 0,
        retry_interval: Keyword.get(options, :retry_interval_ms, @retry_interval_ms),
        retry_timer: nil,
        occupancy?:
@@ -141,6 +150,9 @@ defmodule Temporal.Worker.SlotSupplier do
     end
   end
 
+  def handle_call(:totals, _from, state),
+    do: {:reply, %{processed: state.processed, failed: state.failed}, state}
+
   def handle_call(:status, _from, state) do
     status =
       state.policy_state
@@ -166,6 +178,13 @@ defmodule Temporal.Worker.SlotSupplier do
   end
 
   defp give_back(state, outcome, occupied?) do
+    state =
+      cond do
+        not occupied? -> state
+        outcome == :failed -> %{state | processed: state.processed + 1, failed: state.failed + 1}
+        true -> %{state | processed: state.processed + 1}
+      end
+
     policy_state =
       if occupied?,
         do: apply_policy(state, :vacate, [state.policy_state, outcome]),

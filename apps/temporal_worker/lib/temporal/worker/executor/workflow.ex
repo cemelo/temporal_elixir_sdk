@@ -11,7 +11,8 @@ defmodule Temporal.Worker.Executor.Workflow do
   alias Temporal.Failure.{ApplicationError, DeterminismError}
   alias Temporal.Worker.Executor.Activity, as: ActivityExecutor
   alias Temporal.Worker.Executor.LocalActivity
-  alias Temporal.Worker.{Metrics, RPC, SlotSupplier, WorkflowCache, WorkflowHistory}
+  alias Temporal.Worker.{CompletionPages, Metrics, PayloadGuard, RPC, SlotSupplier}
+  alias Temporal.Worker.{WorkflowCache, WorkflowHistory}
   alias Temporal.Worker.WorkflowCache.Entry
   alias Temporal.Workflow.{Codec, Command, Runtime}
   alias Temporal.Workflow.History.Index
@@ -41,8 +42,9 @@ defmodule Temporal.Worker.Executor.Workflow do
   defp run_task(task, type, connection, options) do
     with {:ok, module} <- fetch_module(options, type),
          runtime_options = runtime_options(task, connection, options),
-         {:ok, index} <- prepare_index(task, connection, runtime_options, options),
-         {:ok, result} <- run_bounded(module, task, index, runtime_options, options) do
+         {:ok, index} <- guarded_index(task, connection, runtime_options, options),
+         {:ok, result} <- run_bounded(module, task, index, runtime_options, options),
+         {:ok, result} <- externalize(result, task, connection, options) do
       {complete_task(task, result, index, connection, with_versioning(options, module)), nil}
     else
       {:error, reason, stacktrace} ->
@@ -52,6 +54,54 @@ defmodule Temporal.Worker.Executor.Workflow do
       {:error, reason} ->
         {fail_task(task, reason, [], connection, options), CommonMetrics.failure_reason(reason)}
     end
+  end
+
+  # Building the index decodes history, which retrieves externally stored payloads. A storage
+  # failure there is reported as a Workflow Task failure, which the server retries, instead of
+  # crashing the task process and leaving the task to time out.
+  defp guarded_index(task, connection, runtime_options, options) do
+    prepare_index(task, connection, runtime_options, options)
+  rescue
+    error ->
+      if PayloadGuard.storage_error?(error),
+        do: {:error, error, __STACKTRACE__},
+        else: reraise(error, __STACKTRACE__)
+  end
+
+  defp completion_info(options) do
+    case Keyword.fetch(options, :namespace_info) do
+      {:ok, info} -> info
+      :error -> Temporal.Worker.NamespaceInfo.get(Keyword.get(options, :id))
+    end
+  end
+
+  # Large payloads are stored externally here, once, on the commands actually being sent, and not
+  # when Workflow code encodes them: that code runs again on every replay.
+  defp externalize(result, task, connection, options) do
+    context = %{
+      kind: :workflow,
+      namespace: namespace(connection, options),
+      id: task.workflow_execution.workflow_id,
+      run_id: task.workflow_execution.run_id,
+      type: task.workflow_type.name
+    }
+
+    # Only the fields that go on the wire are visited; the result is the runtime's own struct.
+    outbound =
+      result
+      |> Map.take([:commands, :query_results, :messages, :legacy_query_result])
+      |> PayloadGuard.externalize(connection, context)
+
+    # Checked after storing, so a payload that was moved out no longer counts against the limit.
+    with :ok <- PayloadGuard.check_limits(Map.take(outbound, [:commands, :messages]), options),
+         :ok <- CompletionPages.check_size(outbound.commands, completion_info(options)) do
+      {:ok, Map.merge(result, outbound)}
+    end
+  rescue
+    error ->
+      if PayloadGuard.storage_error?(error),
+        do: {:error, error, __STACKTRACE__},
+        else: reraise(error, __STACKTRACE__)
   end
 
   defp task_metadata({result, failure_reason}) do
@@ -107,6 +157,8 @@ defmodule Temporal.Worker.Executor.Workflow do
       data_converter: connection.data_converter,
       payload_codecs: connection.payload_codecs,
       encode_common_attributes: connection.encode_common_attributes,
+      codec_headers: Keyword.get(options, :codec_headers, false),
+      external_storage: Map.get(connection, :external_storage),
       query_only: query_only?(task),
       interceptors: interceptors(connection, options),
       local_activity_hooks: LocalActivity.hooks(connection, options)
@@ -171,16 +223,22 @@ defmodule Temporal.Worker.Executor.Workflow do
       identity: connection.identity,
       sticky_attributes: sticky_attributes(result, options),
       namespace: namespace(connection, options),
-      resource_id: task.workflow_execution.workflow_id,
+      resource_id: Temporal.Common.ResourceId.workflow(task.workflow_execution.workflow_id),
       query_results: result.query_results,
       messages: result.messages,
       deployment_options: DeploymentOptions.to_proto(Keyword.get(options, :deployment_options)),
       versioning_behavior:
         Keyword.get(options, :versioning_behavior, :VERSIONING_BEHAVIOR_UNSPECIFIED),
-      worker_instance_key: Keyword.fetch!(options, :id)
+      worker_instance_key: Keyword.fetch!(options, :id),
+      worker_control_task_queue:
+        Temporal.Worker.Commands.control_queue_for(
+          Keyword.get(options, :id),
+          namespace(connection, options)
+        )
     }
 
-    RPC.respond(connection, :respond_workflow_task_completed, request, options)
+    # Split across several requests when it is too large for one and the Namespace allows it.
+    CompletionPages.respond(connection, request, options)
   end
 
   # An Activity scheduled with `eager: true` is returned inline with the Workflow Task response
@@ -370,7 +428,7 @@ defmodule Temporal.Worker.Executor.Workflow do
       failure: FailureConverter.to_failure(reason, stacktrace, connection),
       identity: connection.identity,
       namespace: namespace(connection, options),
-      resource_id: task.workflow_execution.workflow_id,
+      resource_id: Temporal.Common.ResourceId.workflow(task.workflow_execution.workflow_id),
       deployment_options: DeploymentOptions.to_proto(Keyword.get(options, :deployment_options))
     }
 
@@ -382,8 +440,21 @@ defmodule Temporal.Worker.Executor.Workflow do
   defp workflow_task_failure_cause(%DeterminismError{}),
     do: :WORKFLOW_TASK_FAILED_CAUSE_NON_DETERMINISTIC_ERROR
 
-  defp workflow_task_failure_cause(_reason),
-    do: :WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_WORKER_UNHANDLED_FAILURE
+  defp workflow_task_failure_cause(reason) do
+    cond do
+      PayloadGuard.storage_error?(reason) ->
+        :WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE
+
+      PayloadGuard.too_large?(reason) ->
+        :WORKFLOW_TASK_FAILED_CAUSE_PAYLOADS_TOO_LARGE
+
+      CompletionPages.request_too_large?(reason) ->
+        :WORKFLOW_TASK_FAILED_CAUSE_REQUEST_TOO_LARGE
+
+      true ->
+        :WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_WORKER_UNHANDLED_FAILURE
+    end
+  end
 
   defp sticky_attributes(result, options) do
     if Keyword.get(options, :sticky_execution, false) and cacheable?(result) do

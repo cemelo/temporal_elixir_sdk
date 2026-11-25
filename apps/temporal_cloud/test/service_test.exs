@@ -18,10 +18,12 @@ defmodule Temporal.Cloud.ServiceTest do
   @services [
     Temporal.Cloud.Account,
     Temporal.Cloud.ApiKeys,
+    Temporal.Cloud.CallerRateLimits,
     Temporal.Cloud.ConnectivityRules,
     Temporal.Cloud.CustomRoles,
     Temporal.Cloud.Namespaces,
     Temporal.Cloud.NexusEndpoints,
+    Temporal.Cloud.Projects,
     Temporal.Cloud.ServiceAccounts,
     Temporal.Cloud.Users
   ]
@@ -51,6 +53,22 @@ defmodule Temporal.Cloud.ServiceTest do
         assert Code.ensure_loaded?(request),
                "#{source} declares #{inspect(rpc)}, whose request module #{inspect(request)} is absent"
       end
+    end
+
+    test "every RPC on the generated stub is declared by some service module" do
+      declared = MapSet.new(declarations(:defcall), &elem(&1, 0))
+
+      # `get_async_operation` is reached through `Service.await/3` rather than a declaration.
+      undeclared =
+        @stub.__info__(:functions)
+        |> Enum.map(&elem(&1, 0))
+        |> Enum.uniq()
+        |> Enum.filter(&Code.ensure_loaded?(Service.request_module(&1)))
+        |> Enum.reject(&(&1 == :get_async_operation or MapSet.member?(declared, &1)))
+
+      assert undeclared == [],
+             "regenerating the Cloud protos added RPCs no service module wraps: " <>
+               inspect(undeclared)
     end
 
     test "every streamed RPC is actually pageable and names a real repeated field" do
@@ -136,8 +154,8 @@ defmodule Temporal.Cloud.ServiceTest do
   defp declarations(macro) do
     pattern =
       case macro do
-        :defcall -> ~r/defcall\(:\w+, :(\w+)\)/
-        :defstream -> ~r/defstream\(:\w+, :(\w+), :\w+\)/
+        :defcall -> ~r/defcall\(\s*:\w+,\s*:(\w+)\s*\)/
+        :defstream -> ~r/defstream\(\s*:\w+,\s*:(\w+),\s*:\w+\s*\)/
       end
 
     for path <- source_files(),
@@ -147,7 +165,8 @@ defmodule Temporal.Cloud.ServiceTest do
 
   defp stream_declarations do
     for path <- source_files(),
-        [_, rpc, field] <- Regex.scan(~r/defstream\(:\w+, :(\w+), :(\w+)\)/, File.read!(path)),
+        [_, rpc, field] <-
+          Regex.scan(~r/defstream\(\s*:\w+,\s*:(\w+),\s*:(\w+)\s*\)/, File.read!(path)),
         do: {String.to_atom(rpc), String.to_atom(field), Path.basename(path)}
   end
 

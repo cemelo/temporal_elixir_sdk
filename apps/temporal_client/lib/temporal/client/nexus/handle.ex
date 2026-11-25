@@ -2,8 +2,8 @@ defmodule Temporal.Client.NexusOperationHandle do
   @moduledoc """
   A handle to one Nexus Operation Execution started from a client.
 
-  Standalone Nexus Operations are experimental and are not implemented by any released Temporal
-  server yet; see `Temporal.Client.Nexus` for what that means in practice.
+  Standalone Nexus Operations are a pre-release feature of Temporal Server 1.32 and later; see
+  `Temporal.Client.Nexus` for how to enable them.
 
   An operation is addressed by its id, optionally narrowed by a run id. A handle obtained from
   `Temporal.Client.Nexus.start/6` carries the run the start created; one from
@@ -43,7 +43,8 @@ defmodule Temporal.Client.NexusOperationHandle do
   reached the requested stage yet, so this re-polls until it has.
 
     * `:wait_stage` — `:closed` (default) waits for the final outcome; `:started` returns as soon
-      as the operation has started.
+      as the operation has started, with `{:ok, :started}` if it is still running and with its
+      outcome if it has already closed.
     * `:deadline` — milliseconds to keep polling for, or `:infinity` (default). A stuck operation
       would otherwise spin here forever with no way for the caller to give up.
 
@@ -87,11 +88,21 @@ defmodule Temporal.Client.NexusOperationHandle do
       options = Keyword.put_new(options, :timeout, handle.connection.long_poll_timeout)
 
       with {:ok, response} <- rpc(handle, :poll_nexus_operation_execution, request, options) do
-        case {response.result, response.failure} do
-          {nil, nil} ->
-            poll(handle, options, deadline)
+        # `result` and `failure` are members of the `outcome` oneof, so the generated struct
+        # carries them as a tagged tuple rather than as two fields.
+        case response.outcome do
+          nil ->
+            # An empty long poll reports no stage; a poll that asked for `:started` and got
+            # there reports the stage without an outcome. Polling again in the second case
+            # would spin, because the server answers it immediately every time.
+            if Keyword.get(options, :wait_stage, :closed) == :started and
+                 Map.get(response, :wait_stage) in Map.values(@wait_stages) do
+              {:ok, :started}
+            else
+              poll(handle, options, deadline)
+            end
 
-          {nil, failure} ->
+          {:failure, failure} ->
             {:error,
              %Temporal.Failure.NexusOperationError{
                message: failure.message || "nexus operation failed",
@@ -99,11 +110,12 @@ defmodule Temporal.Client.NexusOperationHandle do
                service: handle.service,
                operation: handle.operation,
                operation_token: handle.operation_id,
-               cause: FailureConverter.from_failure(failure, scoped(handle, options))
+               cause:
+                 FailureConverter.from_failure(failure, outcome_scoped(handle, options, response))
              }}
 
-          {result, _failure} ->
-            {:ok, Connection.decode_one(scoped(handle, options), result)}
+          {:result, result} ->
+            {:ok, Connection.decode_one(outcome_scoped(handle, options, response), result)}
         end
       end
     end
@@ -200,6 +212,15 @@ defmodule Temporal.Client.NexusOperationHandle do
 
   defp input(handle, options),
     do: %{operation_id: handle.operation_id, run_id: handle.run_id || "", options: options}
+
+  # The server reports the identity the operation was stored under, which is what its outcome
+  # was written with. It matters for a handle built from an id alone, which knows none of it.
+  defp outcome_scoped(handle, options, response) do
+    case Map.get(response, :propagated_nexus_serialization_context) do
+      nil -> scoped(handle, options)
+      propagated -> Connection.for_nexus_outcome(scoped(handle, options), propagated)
+    end
+  end
 
   defp scoped(handle, options, info \\ nil) do
     handle.connection

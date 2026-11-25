@@ -52,6 +52,19 @@ defmodule Temporal.Client.ScheduleHandle do
   def unpause(handle, note \\ "", options \\ []),
     do: patch(handle, %SchedulePatch{unpause: note}, options)
 
+  @doc """
+  Sets the Schedule's time-skipping configuration.
+
+  Takes the options `Temporal.Client.TimeSkipping.config/1` accepts. Experimental upstream.
+  """
+  def set_time_skipping(handle, config, options \\ []) do
+    patch(
+      handle,
+      %SchedulePatch{time_skipping_config: Temporal.Client.TimeSkipping.config(config)},
+      options
+    )
+  end
+
   def trigger(handle, options \\ []) do
     patch(
       handle,

@@ -32,6 +32,40 @@ defmodule Temporal.Worker do
 
   Neither is limited when unset.
 
+  ## Encoding headers with the payload codecs
+
+  Headers are written in clear text by default, so tracing and other infrastructure can read them
+  without codec keys. `codec_headers: true` runs the connection's payload codec chain over headers
+  at this Worker's boundaries instead: headers a Workflow emits on Activities, Child Workflows,
+  external Signals and continue-as-new are encoded, and headers arriving at a Workflow or an
+  Activity are decoded before interceptors and user code see them.
+
+  Headers supplied through client APIs are never encoded, so the codecs must pass through payloads
+  they did not encode. Every Worker that reads the resulting histories — including a replayer —
+  needs the option and a compatible codec chain. Nexus headers and gRPC metadata are strings and
+  are not affected. Off by default.
+
+  ## What the Worker learns from, and reports to, the server
+
+  As it starts, before its first poll, a Worker describes its Namespace once and adapts to the
+  answer; see `Temporal.Worker.NamespaceInfo`. Nothing below is required for a Worker to run:
+  against a server that does not answer within a few seconds, the Worker starts anyway and
+  behaves as if none of it existed.
+
+    * **Heartbeats.** If the Namespace accepts them, the Worker reports its slots, pollers and
+      sticky cache every `:worker_heartbeat_interval` (1 to 60 seconds, default 60; `false` to
+      turn off), and tells the server when it shuts down. See `Temporal.Worker.Heartbeat`.
+    * **Payload size limits.** A Workflow Task completion or Activity result carrying a field
+      larger than the Namespace's limit is not sent. The task is failed instead, retryably, with a
+      `PAYLOADS_TOO_LARGE` cause and a `PayloadsTooLarge` application failure, so the reason is
+      visible in Event History. `disable_payload_error_limit: true` turns the check off, leaving
+      the server to reject the request. A field over 512 KiB is logged as a warning either way.
+    * **Poller autoscaling.** A Worker that sets neither `:poller_autoscaling` nor a poller count
+      enrols in autoscaling when the Namespace asks Workers to by default. See
+      `Temporal.Worker.PollerScaler`.
+
+  `worker_heartbeat: false` removes the process that does all three.
+
   ## Failing the Workflow Execution instead of the Workflow Task
 
   A Workflow Task that fails is retried by the server indefinitely. That is the right answer for a
@@ -169,6 +203,7 @@ defmodule Temporal.Worker do
   defp do_shutdown(worker, timeout, force_timeout) do
     mark_shutting_down(worker)
     notify_shutdown(worker)
+    notify_server_of_shutdown(worker)
     deadline = shutdown_deadline(timeout)
     Process.put(@force_timeout_key, force_timeout)
     Process.unlink(worker)
@@ -222,6 +257,18 @@ defmodule Temporal.Worker do
     end
   rescue
     ArgumentError -> :ok
+  end
+
+  # Tells the server this Worker is going away, before the pollers stop, so it stops routing
+  # sticky Workflow Tasks here. Best-effort and bounded: shutdown never waits on the server.
+  defp notify_server_of_shutdown(worker) do
+    heartbeat =
+      Enum.find_value(children(worker), fn
+        {:heartbeat, pid, _type, _modules} when is_pid(pid) -> pid
+        _other -> nil
+      end)
+
+    Temporal.Worker.Heartbeat.shutting_down(heartbeat, 2_000)
   end
 
   defp drain(worker, worker_ref, deadline) do

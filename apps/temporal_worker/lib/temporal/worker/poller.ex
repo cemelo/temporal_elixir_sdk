@@ -8,7 +8,7 @@ defmodule Temporal.Worker.Poller do
   alias Temporal.Common.Metrics, as: CommonMetrics
   alias Temporal.Common.Telemetry
   alias Temporal.Worker.{Metrics, PollerScaler, RateLimiter, SlotSupplier}
-  alias Temporal.Api.Taskqueue.V1.{TaskQueue, TaskQueueMetadata}
+  alias Temporal.Api.Taskqueue.V1.{PollerPoolInfo, TaskQueue, TaskQueueMetadata}
   alias Temporal.Api.Workflowservice.V1, as: WS
 
   def start_link(options), do: GenServer.start_link(__MODULE__, options)
@@ -102,6 +102,9 @@ defmodule Temporal.Worker.Poller do
       task_queue: task_queue,
       identity: state.identity,
       worker_instance_key: state.id,
+      worker_control_task_queue:
+        Temporal.Worker.Commands.control_queue_for(state.id, state.namespace),
+      poller_pool_info: poller_pool_info(state),
       deployment_options:
         DeploymentOptions.to_proto(Keyword.get(state.options, :deployment_options))
     }
@@ -117,7 +120,10 @@ defmodule Temporal.Worker.Poller do
       task_queue: %TaskQueue{name: state.task_queue, kind: :TASK_QUEUE_KIND_NORMAL},
       identity: state.identity,
       worker_instance_key: state.id,
+      worker_control_task_queue:
+        Temporal.Worker.Commands.control_queue_for(state.id, state.namespace),
       task_queue_metadata: task_queue_metadata(state),
+      poller_pool_info: poller_pool_info(state),
       deployment_options:
         DeploymentOptions.to_proto(Keyword.get(state.options, :deployment_options))
     }
@@ -133,6 +139,7 @@ defmodule Temporal.Worker.Poller do
       task_queue: %TaskQueue{name: state.task_queue, kind: :TASK_QUEUE_KIND_NORMAL},
       identity: state.identity,
       worker_instance_key: state.id,
+      poller_pool_info: poller_pool_info(state),
       deployment_options:
         DeploymentOptions.to_proto(Keyword.get(state.options, :deployment_options))
     }
@@ -140,6 +147,37 @@ defmodule Temporal.Worker.Poller do
     Service.rpc(state.connection, :workflow, :poll_nexus_task_queue, request,
       timeout: state.connection.long_poll_timeout
     )
+  end
+
+  # How many pollers this Worker is aiming to run for this queue and task type, which the server
+  # uses to judge its scaling hints. An autoscaling pool reports its live count; a fixed pool
+  # reports the configured one.
+  defp poller_pool_info(state) do
+    %PollerPoolInfo{target_pollers: target_pollers(state)}
+  end
+
+  defp target_pollers(%{sticky_poller?: true} = state) do
+    Keyword.get(
+      state.options,
+      :sticky_workflow_pollers,
+      Keyword.get(state.options, :workflow_pollers, 0)
+    )
+  end
+
+  defp target_pollers(state) do
+    configured = Keyword.get(state.options, :"#{state.type}_pollers", 0)
+
+    case Keyword.get(state.options, :poller_scaler) do
+      nil ->
+        configured
+
+      scaler ->
+        try do
+          scaler |> PollerScaler.targets() |> Map.get(state.type, configured)
+        catch
+          :exit, _unavailable -> configured
+        end
+    end
   end
 
   defp task_queue_metadata(state) do

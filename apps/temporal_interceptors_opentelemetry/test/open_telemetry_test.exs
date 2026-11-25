@@ -145,6 +145,48 @@ defmodule Temporal.Interceptors.OpenTelemetryTest do
       assert %{"traceparent" => @traceparent} = headers[TraceContext.header_key()]
     end
 
+    test "the trace header is marked for the client's codecs only when asked" do
+      input = %{workflow_type: "wf", args: [], options: [id: "w1", headers: %{"mine" => "kept"}]}
+
+      capture = fn received ->
+        send(self(), {:outbound_headers, Keyword.fetch!(received.options, :headers)})
+        {:ok, :started}
+      end
+
+      OpenTelemetry.intercept(:start_workflow, input, capture)
+      assert_receive {:outbound_headers, plain}
+      assert is_map(plain[TraceContext.header_key()])
+      refute is_struct(plain[TraceContext.header_key()])
+
+      Application.put_env(:temporal_interceptors_opentelemetry, :encode_client_headers, true)
+
+      on_exit(fn ->
+        Application.delete_env(:temporal_interceptors_opentelemetry, :encode_client_headers)
+      end)
+
+      OpenTelemetry.intercept(:start_workflow, input, capture)
+      assert_receive {:outbound_headers, marked}
+
+      # Only this interceptor's header is marked; the application's own is left as written.
+      assert %Temporal.Common.Payloads.CodecEncoded{value: %{"traceparent" => @traceparent}} =
+               marked[TraceContext.header_key()]
+
+      assert marked["mine"] == "kept"
+
+      # A Workflow-side stage is governed by the Worker's codec_headers option instead.
+      OpenTelemetry.intercept(
+        :start_activity,
+        %{activity_type: "a", args: [], options: []},
+        fn received ->
+          send(self(), {:workflow_headers, Keyword.fetch!(received.options, :headers)})
+          {:ok, :scheduled}
+        end
+      )
+
+      assert_receive {:workflow_headers, from_workflow}
+      refute is_struct(from_workflow[TraceContext.header_key()])
+    end
+
     test "a Nexus stage writes flat string keys, because that header is map<string,string>" do
       input = %{endpoint: "e", service: "s", operation: "o", args: [], options: []}
 

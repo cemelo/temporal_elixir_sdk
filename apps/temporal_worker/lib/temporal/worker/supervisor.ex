@@ -34,6 +34,7 @@ defmodule Temporal.Worker.Supervisor do
       |> normalize_deployment_options()
       |> validate_task_queue_rate!()
       |> validate_workflow_failure_error_types!()
+      |> mark_auto_enroll_eligibility()
       |> configure_poller_counts()
       |> configure_poller_scaler(id)
       |> configure_sticky(id)
@@ -101,7 +102,10 @@ defmodule Temporal.Worker.Supervisor do
 
     report_worker_start(options)
 
-    Supervisor.init(children ++ pollers ++ collector_specs(options),
+    # The heartbeat process describes the Namespace as it starts, and has to do so before the
+    # first poll: a poll tells the server where to push commands for the tasks it hands out, and
+    # only the Namespace says whether there is such a place.
+    Supervisor.init(children ++ heartbeat_specs(options) ++ pollers ++ collector_specs(options),
       strategy: :one_for_one,
       max_restarts: 20,
       max_seconds: 10
@@ -124,6 +128,24 @@ defmodule Temporal.Worker.Supervisor do
     end
 
     :ok
+  end
+
+  # It needs a connection to describe the Namespace with, which a Worker built for replay-only
+  # tests may not have.
+  defp heartbeat_specs(options) do
+    if Keyword.has_key?(options, :connection) and Keyword.get(options, :worker_heartbeat, true) do
+      # Validated here so a bad interval fails Worker start instead of crash-looping a child.
+      _interval = Temporal.Worker.Heartbeat.interval_ms(options)
+
+      [
+        Supervisor.child_spec(
+          {Temporal.Worker.Heartbeat, Keyword.put(options, :supervisor, self())},
+          id: :heartbeat
+        )
+      ]
+    else
+      []
+    end
   end
 
   defp collector_specs(options) do
@@ -234,13 +256,17 @@ defmodule Temporal.Worker.Supervisor do
     end
   end
 
-  # A Worker only advertises itself for eager dispatch when it actually runs Workflows and its
-  # namespace is known, since the namespace and Task Queue together are the registry key a client
-  # looks up.
+  # A Worker only advertises itself for eager dispatch when it actually runs Workflows or
+  # Activities and its namespace is known, since the namespace and Task Queue together are the
+  # registry key a client looks up. The entry records which of the two it can serve.
   defp eager_dispatch_specs(options, id, task_supervisor) do
     namespace = metrics_namespace(options)
 
-    if map_size(Keyword.fetch!(options, :workflows)) == 0 or is_nil(namespace) do
+    nothing_registered? =
+      map_size(Keyword.fetch!(options, :workflows)) == 0 and
+        map_size(Keyword.fetch!(options, :activities)) == 0
+
+    if nothing_registered? or is_nil(namespace) do
       []
     else
       dispatch_options =
@@ -283,8 +309,26 @@ defmodule Temporal.Worker.Supervisor do
     end
   end
 
+  # A Worker that configured neither autoscaling nor any poller count left the choice to the
+  # server, which may ask for autoscaling by default through a Namespace capability. This has to be
+  # recorded before the poller counts are defaulted, after which "unset" is no longer visible.
+  defp mark_auto_enroll_eligibility(options) do
+    configured? =
+      Enum.any?(
+        [:poller_autoscaling, :workflow_pollers, :activity_pollers, :nexus_pollers],
+        &Keyword.has_key?(options, &1)
+      )
+
+    Keyword.put(options, :__poller_auto_enroll__, not configured?)
+  end
+
+  defp poller_scaler?(options) do
+    Keyword.get(options, :poller_autoscaling, false) == true or
+      Keyword.get(options, :__poller_auto_enroll__, false)
+  end
+
   defp configure_poller_scaler(options, id) do
-    if Keyword.get(options, :poller_autoscaling, false) do
+    if poller_scaler?(options) do
       Keyword.put(options, :poller_scaler, via(id, :poller_scaler))
     else
       options
@@ -292,7 +336,9 @@ defmodule Temporal.Worker.Supervisor do
   end
 
   defp poller_scaler_specs(options, id) do
-    if Keyword.get(options, :poller_autoscaling, false) do
+    if poller_scaler?(options) do
+      explicit? = Keyword.get(options, :poller_autoscaling, false) == true
+
       scaler_options =
         options
         |> Keyword.take([:min_pollers, :max_pollers, :scale_down_interval_ms])
@@ -300,7 +346,9 @@ defmodule Temporal.Worker.Supervisor do
           name: via(id, :poller_scaler),
           supervisor: self(),
           worker_options: options,
-          static_counts: static_poller_counts(options)
+          static_counts: static_poller_counts(options),
+          active?: explicit?,
+          auto_enroll?: not explicit?
         )
 
       [Supervisor.child_spec({PollerScaler, scaler_options}, id: :poller_scaler)]

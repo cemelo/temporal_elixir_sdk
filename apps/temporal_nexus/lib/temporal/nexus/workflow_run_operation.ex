@@ -69,6 +69,7 @@ defmodule Temporal.Nexus.WorkflowRunOperation do
       Enum.reduce(
         [
           request_id: Map.get(context, :request_id),
+          propagated_nexus_serialization_context: propagated(context),
           completion_callbacks: callbacks,
           links: if(links == [], do: nil, else: links)
         ],
@@ -92,6 +93,16 @@ defmodule Temporal.Nexus.WorkflowRunOperation do
       {:error, reason} ->
         {:error, reason}
     end
+  end
+
+  # The Workflow's result goes back to the Nexus caller, so it is written under the operation's
+  # identity; the Workflow's Worker learns that identity from this.
+  defp propagated(context) do
+    Temporal.Common.SerializationContext.to_propagated_nexus(
+      Map.get(context, :endpoint),
+      Map.get(context, :service),
+      Map.get(context, :operation)
+    )
   end
 
   @doc """

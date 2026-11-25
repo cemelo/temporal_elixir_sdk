@@ -206,7 +206,10 @@ defmodule Temporal.Client.WorkflowHandle do
          workflow_id: handle.workflow_id,
          run_id: response.update_ref.workflow_execution.run_id,
          update_id: update_id,
-         outcome: response.outcome
+         outcome: response.outcome,
+         stage: Map.get(response, :stage),
+         link: Map.get(response, :link),
+         nexus_outcome: Map.get(response, :propagated_nexus_serialization_context)
        )}
     end
   end
@@ -323,6 +326,55 @@ defmodule Temporal.Client.WorkflowHandle do
     rpc(handle, :reset_workflow_execution, request, options)
   end
 
+  @doc """
+  Waits for a time-skipping fast-forward to finish.
+
+  `fast_forward_id` is the id given in the execution's time-skipping configuration; see
+  `Temporal.Client.TimeSkipping`. The server's poll is a long poll, so this re-polls on a poll
+  timeout until `:deadline` milliseconds have passed (default `:infinity`).
+
+  Returns `{:ok, info}` with the server's fast-forward info once the fast-forward has completed,
+  `{:error, {:fast_forward_failed, reason}}` if the server reports it failed, and
+  `{:error, :timeout}` when the deadline passes first. Experimental upstream.
+  """
+  @spec poll_time_skipping(t(), String.t(), keyword()) :: {:ok, term()} | {:error, term()}
+  def poll_time_skipping(handle, fast_forward_id, options \\ []) do
+    deadline =
+      case Keyword.get(options, :deadline, :infinity) do
+        :infinity -> :infinity
+        milliseconds -> System.monotonic_time(:millisecond) + milliseconds
+      end
+
+    options = Keyword.put_new(options, :timeout, handle.connection.long_poll_timeout)
+    do_poll_time_skipping(handle, fast_forward_id, options, deadline)
+  end
+
+  defp do_poll_time_skipping(handle, fast_forward_id, options, deadline) do
+    if deadline != :infinity and System.monotonic_time(:millisecond) >= deadline do
+      {:error, :timeout}
+    else
+      request = %WS.PollWorkflowExecutionTimeSkippingRequest{
+        namespace: namespace(handle, options),
+        workflow_execution: execution(handle),
+        fast_forward_id: fast_forward_id
+      }
+
+      with {:ok, response} <-
+             rpc(handle, :poll_workflow_execution_time_skipping, request, options) do
+        case response.fast_forward_polling_result do
+          :FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_COMPLETED ->
+            {:ok, response.fast_forward_info}
+
+          :FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_FAILED ->
+            {:error, {:fast_forward_failed, response.failed_reason}}
+
+          _poll_timeout ->
+            do_poll_time_skipping(handle, fast_forward_id, options, deadline)
+        end
+      end
+    end
+  end
+
   def update_options(handle, workflow_execution_options, update_mask, options \\ []) do
     validate_generated_struct!(
       workflow_execution_options,
@@ -370,7 +422,15 @@ defmodule Temporal.Client.WorkflowHandle do
            request,
            Keyword.put(options, :timeout, timeout)
          ) do
-      {:ok, %{history: %{events: [event | _]}}} ->
+      {:ok, %{history: %{events: [event | _]}} = response} ->
+        # Present when a Nexus handler started the Workflow: its outcome was written for the
+        # Nexus caller, under the operation's identity.
+        options =
+          case Map.get(response, :propagated_nexus_serialization_context) do
+            nil -> options
+            propagated -> Keyword.put(options, :__nexus_outcome__, propagated)
+          end
+
         close_result(handle, event, deadline, follow_runs, options)
 
       {:ok, _} ->
@@ -403,7 +463,7 @@ defmodule Temporal.Client.WorkflowHandle do
          _follow_runs,
          options
        ) do
-    values = Connection.decode(scoped(handle, options), attrs.result)
+    values = Connection.decode(outcome_scoped(handle, options), attrs.result)
     {:ok, unwrap(values)}
   end
 
@@ -425,7 +485,7 @@ defmodule Temporal.Client.WorkflowHandle do
          _follow_runs,
          options
        ) do
-    cause = FailureConverter.from_failure(attrs.failure, scoped(handle, options))
+    cause = FailureConverter.from_failure(attrs.failure, outcome_scoped(handle, options))
 
     {:error,
      %WorkflowFailedError{status: :failed, cause: cause, message: "workflow execution failed"}}
@@ -616,6 +676,12 @@ defmodule Temporal.Client.WorkflowHandle do
 
   defp expired?(:infinity), do: false
   defp expired?(deadline), do: System.monotonic_time(:millisecond) >= deadline
+
+  defp outcome_scoped(handle, options) do
+    handle
+    |> scoped(options)
+    |> Connection.for_nexus_outcome(Keyword.get(options, :__nexus_outcome__))
+  end
 
   defp scoped(handle, options) do
     handle.connection

@@ -12,6 +12,7 @@ defmodule Temporal.Cloud.NexusEndpoints do
   defcall(:get, :get_nexus_endpoint)
   defcall(:update, :update_nexus_endpoint)
   defcall(:delete, :delete_nexus_endpoint)
+  defcall(:move_to_project, :move_nexus_endpoint_to_project)
   defcall(:list_page, :get_nexus_endpoints)
 
   defstream(:stream, :get_nexus_endpoints, :endpoints)
