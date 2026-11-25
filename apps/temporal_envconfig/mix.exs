@@ -1,7 +1,7 @@
 defmodule TemporalEnvconfig.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.2.0"
   @source_url "https://github.com/cemelo/temporal_elixir_sdk"
 
   def project do
@@ -25,8 +25,8 @@ defmodule TemporalEnvconfig.MixProject do
 
   defp deps do
     [
-      {:temporal_common, "~> 0.1.0", in_umbrella: true},
-      {:temporal_client, "~> 0.1.0", in_umbrella: true},
+      {:temporal_common, "~> 0.2.0", in_umbrella: true},
+      {:temporal_client, "~> 0.2.0", in_umbrella: true},
       {:toml, "~> 0.7"}
     ]
   end

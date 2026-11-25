@@ -1,7 +1,7 @@
 defmodule TemporalTesting.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.2.0"
   @source_url "https://github.com/cemelo/temporal_elixir_sdk"
 
   def project do
@@ -21,12 +21,12 @@ defmodule TemporalTesting.MixProject do
 
   defp deps do
     [
-      {:temporal_activity, "~> 0.1.0", in_umbrella: true},
-      {:temporal_client, "~> 0.1.0", in_umbrella: true},
-      {:temporal_common, "~> 0.1.0", in_umbrella: true},
-      {:temporal_nexus, "~> 0.1.0", in_umbrella: true},
-      {:temporal_worker, "~> 0.1.0", in_umbrella: true},
-      {:temporal_workflow, "~> 0.1.0", in_umbrella: true}
+      {:temporal_activity, "~> 0.2.0", in_umbrella: true},
+      {:temporal_client, "~> 0.2.0", in_umbrella: true},
+      {:temporal_common, "~> 0.2.0", in_umbrella: true},
+      {:temporal_nexus, "~> 0.2.0", in_umbrella: true},
+      {:temporal_worker, "~> 0.2.0", in_umbrella: true},
+      {:temporal_workflow, "~> 0.2.0", in_umbrella: true}
     ]
   end
 

@@ -1,7 +1,7 @@
 defmodule TemporalTelemetryPrometheus.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.2.0"
   @source_url "https://github.com/cemelo/temporal_elixir_sdk"
 
   def project do
@@ -25,7 +25,7 @@ defmodule TemporalTelemetryPrometheus.MixProject do
 
   defp deps do
     [
-      {:temporal_telemetry, "~> 0.1.0", in_umbrella: true},
+      {:temporal_telemetry, "~> 0.2.0", in_umbrella: true},
       {:telemetry_metrics_prometheus_core, "~> 1.2"},
       {:plug, "~> 1.16", optional: true}
     ]

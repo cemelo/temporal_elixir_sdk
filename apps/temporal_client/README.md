@@ -6,7 +6,7 @@ Temporal Elixir SDK.
 ## Installation
 
 ```elixir
-{:temporal_client, "~> 0.1.0"}
+{:temporal_client, "~> 0.2.0"}
 ```
 
 Most applications can install the aggregate `temporal` package instead.

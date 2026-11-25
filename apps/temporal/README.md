@@ -6,7 +6,7 @@ Client, Common, Nexus, Proto, Worker, and Workflow runtime packages.
 ## Installation
 
 ```elixir
-{:temporal, "~> 0.1.0"}
+{:temporal, "~> 0.2.0"}
 ```
 
 Cloud, testing, and OpenTelemetry integrations are available as separate optional packages.

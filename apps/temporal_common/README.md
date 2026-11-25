@@ -6,7 +6,7 @@ utilities for the native Temporal Elixir SDK.
 ## Installation
 
 ```elixir
-{:temporal_common, "~> 0.1.0"}
+{:temporal_common, "~> 0.2.0"}
 ```
 
 Most applications can install the aggregate `temporal` package instead.

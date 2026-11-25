@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-25
+
 The first release. There is no published version to upgrade from, so nothing here is breaking in
 the semver sense — but several entries **do** change behaviour relative to what anyone tracking
 `main` has been running. Those are collected under [Changed](#changed) with the reason and the

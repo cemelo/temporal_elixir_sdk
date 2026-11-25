@@ -1,7 +1,7 @@
 defmodule TemporalTest.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.2.0"
 
   def project do
     [
@@ -18,8 +18,8 @@ defmodule TemporalTest.MixProject do
 
   defp deps do
     [
-      {:temporal, "~> 0.1.0", in_umbrella: true},
-      {:temporal_testing, "~> 0.1.0", in_umbrella: true}
+      {:temporal, "~> 0.2.0", in_umbrella: true},
+      {:temporal_testing, "~> 0.2.0", in_umbrella: true}
     ]
   end
 end

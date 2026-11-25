@@ -6,7 +6,7 @@ SDK.
 ## Installation
 
 ```elixir
-{:temporal_testing, "~> 0.1.0", only: :test}
+{:temporal_testing, "~> 0.2.0", only: :test}
 ```
 
 Source: <https://github.com/cemelo/temporal_elixir_sdk>

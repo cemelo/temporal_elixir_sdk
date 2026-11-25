@@ -10,7 +10,7 @@ that assemble their connection options in code should not carry a TOML parser.
 ## Installation
 
 ```elixir
-{:temporal_envconfig, "~> 0.1.0"}
+{:temporal_envconfig, "~> 0.2.0"}
 ```
 
 ## Usage

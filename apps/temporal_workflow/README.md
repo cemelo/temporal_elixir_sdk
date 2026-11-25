@@ -5,7 +5,7 @@ Deterministic Workflow runtime and authoring APIs for the native Temporal Elixir
 ## Installation
 
 ```elixir
-{:temporal_workflow, "~> 0.1.0"}
+{:temporal_workflow, "~> 0.2.0"}
 ```
 
 Most applications can install the aggregate `temporal` package instead.

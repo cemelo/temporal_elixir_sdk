@@ -1,7 +1,7 @@
 defmodule TemporalInterceptorsOpenTelemetry.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.2.0"
   @source_url "https://github.com/cemelo/temporal_elixir_sdk"
 
   def project do
@@ -21,7 +21,7 @@ defmodule TemporalInterceptorsOpenTelemetry.MixProject do
 
   defp deps do
     [
-      {:temporal_common, "~> 0.1.0", in_umbrella: true},
+      {:temporal_common, "~> 0.2.0", in_umbrella: true},
       {:opentelemetry_api, "~> 1.5"}
     ]
   end
