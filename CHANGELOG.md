@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-26
+
 ### Fixed
 
 **Test servers no longer outlive a killed VM.** `TestWorkflowEnvironment` started the dev and

@@ -174,7 +174,7 @@ defmodule Temporal.Testing.Downloader do
       end
 
     info_url =
-      "https://temporal.download/#{artifact}/#{version}?platform=#{platform}&arch=#{arch}&preferred_format=tar.gz&sdk-name=temporal-sdk-elixir&sdk-version=0.2.0"
+      "https://temporal.download/#{artifact}/#{version}?platform=#{platform}&arch=#{arch}&preferred_format=tar.gz&sdk-name=temporal-sdk-elixir&sdk-version=0.2.1"
 
     with {:ok, info_body} <- http_get.(info_url),
          {:ok, info} <- Jason.decode(info_body),
