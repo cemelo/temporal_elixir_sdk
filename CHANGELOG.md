@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+**Test servers no longer outlive a killed VM.** `TestWorkflowEnvironment` started the dev and
+time-skipping servers directly, and every way of stopping them ran inside the VM. A VM killed
+outright (a timeout, `kill -9`, a crash) left its servers running under init. On Unix each server
+now runs under a shell that stops it when the VM's end of the port closes.
+
 ## [0.2.0] - 2026-11-25
 
 The first release. There is no published version to upgrade from, so nothing here is breaking in

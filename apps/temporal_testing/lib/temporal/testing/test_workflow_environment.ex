@@ -548,9 +548,34 @@ defmodule Temporal.Testing.TestWorkflowEnvironment do
     |> Keyword.merge(target: target, interceptors: interceptors)
   end
 
-  defp open_port(executable, args) do
+  @watchdog """
+  exec 3<&0
+  "$@" 0</dev/null 3<&- &
+  server=$!
+  trap 'kill -TERM "$server" 2>/dev/null; wait "$server"; exit 143' TERM INT HUP
+  {
+    while read -r _line; do :; done
+    kill -TERM "$server" 2>/dev/null
+    sleep 2
+    kill -KILL "$server" 2>/dev/null
+  } 0<&3 >/dev/null 2>&1 &
+  watcher=$!
+  exec 3<&-
+  wait "$server"
+  status=$?
+  kill "$watcher" 2>/dev/null
+  exit "$status"
+  """
+
+  @doc false
+  def watchdog_script, do: @watchdog
+
+  @doc false
+  def open_port(executable, args) do
+    {command, args} = supervised_command(executable, args)
+
     port =
-      Port.open({:spawn_executable, executable}, [
+      Port.open({:spawn_executable, command}, [
         :binary,
         :exit_status,
         :stderr_to_stdout,
@@ -559,6 +584,16 @@ defmodule Temporal.Testing.TestWorkflowEnvironment do
 
     if os_pid = os_pid(port), do: track_server(os_pid)
     port
+  end
+
+  defp supervised_command(executable, args) do
+    case {:os.type(), System.find_executable("sh")} do
+      {{:unix, _name}, sh} when is_binary(sh) ->
+        {sh, ["-c", @watchdog, "temporal-server", executable | args]}
+
+      _other ->
+        {executable, args}
+    end
   end
 
   defp await_server(target, process, timeout) do
@@ -666,11 +701,10 @@ defmodule Temporal.Testing.TestWorkflowEnvironment do
   A safety net, not the normal path: `teardown/1` is. It exists because teardown lives in each
   suite's `on_exit`, alongside whatever else that suite has to clean up, and ExUnit abandons the
   rest of a callback the moment one step raises. A Worker that fails to shut down therefore takes
-  the server teardown with it, and the server outlives the VM — reparented to init, still holding
-  its port, invisible until someone wonders why the machine is slow.
+  the server teardown with it, and the server keeps running for as long as the VM does.
 
-  Call it from `ExUnit.after_suite/1`, which runs while the VM is still alive and so can still
-  reach the children it spawned.
+  Call it from `ExUnit.after_suite/1`. On Unix a server never outlives the VM: it runs under a
+  shell that stops it once the VM's end of the port closes, however the VM exits.
   """
   @spec stop_all() :: :ok
   def stop_all do
